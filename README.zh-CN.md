@@ -25,6 +25,34 @@ python3 scripts/run_dcf.py --input examples/sample_input.json --pretty
 
 这会返回结构化 JSON，并默认自动渲染 `png/svg` 敏感性热力图。
 
+## 使用范围
+
+FP-DCF 是估值内核，不是选股器。
+
+适合用于：
+
+* 基于明确财务数据和假设，计算公司内在价值
+* 对比当前市价与基础情景估值
+* 反推当前市价隐含了多高的增长率
+* 生成 `WACC / 永续增长率` 敏感性分析
+* 为 Agent、量化研究流程、估值看板、下游排序系统提供机器可读 JSON
+
+不适合直接用于：
+
+* 买入 / 卖出建议
+* 组合优化
+* 交易执行
+* 回测平台
+* 与估值无关的因子排序
+* 银行、保险、券商等金融类公司，除非未来加入专用估值模型
+* 代替行业研究、竞争格局判断、管理层判断
+
+正确用法是：
+
+* 行业研究决定“这家公司是否值得估值”
+* FP-DCF 决定“什么假设下价格才合理”
+* `market_implied_growth` 决定“当前市场价格隐含了多高预期”
+
 ## 适合谁
 
 * 需要机器可读估值输出的 agent / tool workflow
@@ -57,6 +85,7 @@ python3 scripts/run_dcf.py --input examples/sample_input.json --pretty
 * `steady_state_single_stage` 反推市场隐含长期增长率；`two_stage` 和 `three_stage` 反推市场隐含 stage-1 增长率
 * `WACC x Terminal Growth` 敏感性热力图
 * provider-backed normalization，包含带本地缓存的 Yahoo 路径，以及面向 CN 的 AkShare + BaoStock fallback
+* provider `data_freshness` 输出，包含 cache age、stale、unknown 与 user-supplied 分类
 * 适合下游工具消费的 machine-readable diagnostics
 * 显式输出 `requested_valuation_model` / `effective_valuation_model`，unknown `valuation_model` 不再 silent fallback
 
@@ -65,6 +94,7 @@ python3 scripts/run_dcf.py --input examples/sample_input.json --pretty
 ```json
 {
   "valuation_model": "three_stage",
+  "contract_version": "fp-dcf.valuation_output.v1",
   "requested_valuation_model": "three_stage",
   "effective_valuation_model": "three_stage",
   "valuation": {
@@ -73,6 +103,11 @@ python3 scripts/run_dcf.py --input examples/sample_input.json --pretty
     "present_value_terminal": 1539144808713.01,
     "terminal_value": 3095373176764.22,
     "explicit_forecast_years": 8
+  },
+  "data_freshness": {
+    "provider": "user_supplied",
+    "freshness_class": "user_supplied",
+    "requires_refresh": false
   },
   "diagnostics": ["valuation_model_three_stage"],
   "warnings": []
@@ -83,6 +118,24 @@ python3 scripts/run_dcf.py --input examples/sample_input.json --pretty
 
 `fp-dcf` 返回的标准 JSON 来自 `ValuationOutput`。当主 CLI 开启相应功能时，还会额外补充 `market_inputs`、`sensitivity` 和 `artifacts`。
 
+## Contracts
+
+机器可读合约位于 `contracts/`：
+
+* `contracts/valuation_input.schema.json`
+* `contracts/valuation_output.schema.json`
+* `contracts/data_freshness.schema.json`
+* `contracts/market_implied_growth.schema.json`
+* `contracts/sensitivity_summary.schema.json`
+
+runtime valuation output 还会携带 `contract_version`，当前为 `fp-dcf.valuation_output.v1`。
+
+下游 Agent、看板和 pipeline 应使用 `contract_version` 判断一个 payload 是否可以直接消费，还是需要 compatibility shim。
+
+strict runtime schema 面向当前 `run_valuation()` 输出。仓库里历史 examples 会通过单独的 legacy compatibility 路径校验，而不是倒逼 runtime contract 为旧样例放松。
+
+schema 兼容不等于业务语义兼容。一个 payload 即使通过 schema，也可能在假设、默认值、provider freshness、degraded path 上有业务含义差异。
+
 ### 顶层输出
 
 | 字段 | 类型 | 含义 |
@@ -90,6 +143,7 @@ python3 scripts/run_dcf.py --input examples/sample_input.json --pretty
 | `ticker` | string | 本次运行使用的 ticker。 |
 | `market` | string | 市场代码，例如 `US` 或 `CN`。 |
 | `valuation_model` | string | 实际执行的估值模型。 |
+| `contract_version` | string | 供下游做兼容判断的机器可读运行时合约标识。 |
 | `requested_valuation_model` | string \| null | 在默认化或校验前，用户请求的模型。 |
 | `effective_valuation_model` | string \| null | 校验与默认处理后真正执行的模型。 |
 | `degraded` | bool | 当本次运行存在结构性降级时为 `true`。 |
@@ -102,6 +156,7 @@ python3 scripts/run_dcf.py --input examples/sample_input.json --pretty
 | `fcff` | object | 嵌套的 `FCFFSummary` 块。 |
 | `valuation` | object | 嵌套的 `ValuationSummary` 块。 |
 | `market_implied_growth` | object \| null | 嵌套的 `MarketImpliedGrowthOutput` 块，未开启时会省略。 |
+| `data_freshness` | object \| null | 嵌套的 `DataFreshnessSummary` 块。 |
 | `diagnostics` | list[string] | 机器可读的事件代码。 |
 | `warnings` | list[string] | 非致命的质量、默认化或 fallback 警告。 |
 
@@ -113,6 +168,7 @@ python3 scripts/run_dcf.py --input examples/sample_input.json --pretty
 * `fcff`（`FCFFSummary`）：`anchor`、`anchor_method`、`selected_path`、`anchor_ebiat_path`、`anchor_cfo_path`、`ebiat_path_available`、`cfo_path_available`、`after_tax_interest`、`after_tax_interest_source`、`reconciliation_gap`、`reconciliation_gap_pct`、`anchor_mode`、`anchor_observation_count`、`delta_nwc_source`、`last_report_period`
 * `valuation`（`ValuationSummary`）：`enterprise_value`、`equity_value`、`per_share_value`、`terminal_growth_rate`、`terminal_growth_rate_effective`、`present_value_stage1`、`present_value_stage2`、`present_value_terminal`、`terminal_value`、`terminal_value_share`、`explicit_forecast_years`、`stage1_years`、`stage2_years`、`stage2_decay_mode`
 * `market_implied_growth`（`MarketImpliedGrowthOutput`）：`enabled`、`success`、`valuation_model`、`solved_field`、`solved_value`、`solver_used`、`lower_bound`、`upper_bound`、`iterations`、`residual`、`market_price`、`market_enterprise_value`、`base_case_per_share_value`、`base_case_enterprise_value`、`message`
+* `data_freshness`（`DataFreshnessSummary`）：`provider`、`snapshot_as_of`、`cache_created_at`、`cache_age_hours`、`freshness_class`、`requires_refresh`
 * `market_inputs`（`MarketInputsSummary`，在 market-implied growth 存在时由主 CLI 补充）：`enterprise_value_market`、`enterprise_value_market_source`、`equity_value_market`、`market_price`、`market_price_source`、`shares_out`、`shares_out_source`、`net_debt`、`net_debt_source`
 * `sensitivity` 摘要（`SensitivityHeatmapOutput.to_summary_dict()`）：`metric`、`metric_label`、`base_wacc`、`base_terminal_growth_rate`、`base_metric_value`、`market_price`、`wacc_axis`、`terminal_growth_axis`、`diagnostics`、`warnings`，当 `sensitivity.detail=true` 时还会包含 `grid`
 * `artifacts`（图表渲染成功时由主 CLI 补充）：`sensitivity_heatmap_path`、`sensitivity_heatmap_svg_path`
@@ -150,10 +206,15 @@ python3 scripts/run_dcf.py --input examples/sample_input.json --pretty
 * `provider_cache_hit:yahoo`
 * `provider_cache_miss:akshare_baostock`
 * `provider_fallback:yahoo->akshare_baostock`
+* `provider_data_freshness:fresh`
+* `provider_data_freshness:stale`
+* `data_freshness:user_supplied`
 * `valuation_model_missing_defaulted_to_steady_state_single_stage`
 * `capital_structure_weights_defaulted_to_0.7_0.3`
 * `delta_nwc_missing_assumed_zero`
 * `shares_out_missing_per_share_value_unavailable`
+* `provider_data_stale`
+* `provider_data_freshness_unknown`
 
 当前的降级原因键包括：
 
@@ -161,6 +222,9 @@ python3 scripts/run_dcf.py --input examples/sample_input.json --pretty
 * `degraded_due_to_assumed_zero_delta_nwc`
 * `degraded_due_to_ebiat_only_fcff_anchor`
 * `degraded_due_to_missing_shares_out`
+* `degraded_due_to_provider_data_stale`
+* `degraded_due_to_provider_data_freshness_unknown`
+* `degraded_due_to_provider_data_missing`
 
 ### 写入磁盘的文件
 
@@ -270,6 +334,73 @@ AAPL / NVDA 市场隐含输入样例。上面的首图使用的是 `manual_funda
 * 市值口径的股权与债务权重
 * 使用边际税率的显式债务税盾
 
+## 使用方法
+
+### 1. 手工输入模式：适合严肃投研
+
+当你已经有年报、财报、管理层指引、券商模型或自己的假设时，优先使用 structured JSON。
+
+适合：
+
+* 深度公司研究
+* 重要持仓复核
+* 对关键假设做敏感性分析
+* 保留完整假设链条
+
+运行：
+
+```bash
+python3 scripts/run_dcf.py --input examples/sample_input.json --output /tmp/out.json --pretty
+```
+
+### 2. Provider 模式：适合快速初筛
+
+当你只有 ticker，希望快速生成一个可审计的初始估值时，可以使用 provider-backed normalization。
+
+美国 / 海外路径：
+
+```json
+{
+  "ticker": "AAPL",
+  "market": "US",
+  "provider": "yahoo",
+  "statement_frequency": "A",
+  "valuation_model": "steady_state_single_stage",
+  "assumptions": {
+    "terminal_growth_rate": 0.03
+  }
+}
+```
+
+中国 A 股路径：
+
+```json
+{
+  "ticker": "600519.SH",
+  "market": "CN",
+  "provider": "akshare_baostock",
+  "statement_frequency": "A",
+  "valuation_model": "steady_state_single_stage",
+  "assumptions": {
+    "terminal_growth_rate": 0.025
+  }
+}
+```
+
+### 3. 市场隐含增长模式：适合判断价格是否透支
+
+当你想回答“当前股价隐含了多高增长”时，启用：
+
+```json
+{
+  "market_implied_growth": {
+    "enabled": true
+  }
+}
+```
+
+单阶段模型会反推长期增长率；两阶段和三阶段模型会反推 stage-1 增长率。
+
 ## 可执行入口
 
 使用完整结构化输入运行：
@@ -326,7 +457,7 @@ python3 scripts/run_dcf.py --input /tmp/fp_dcf_cn_input.json --pretty
 
 ## 估值模型
 
-FP-DCF `v0.5.1` 在主估值链中支持以下 `valuation_model`：
+FP-DCF `v0.6.0` 在主估值链中支持以下 `valuation_model`：
 
 * `steady_state_single_stage`
 * `two_stage`
@@ -599,7 +730,33 @@ python3 scripts/run_dcf.py --input /tmp/fp_dcf_yahoo_input.json --pretty --cache
     "provider": "yahoo",
     "use_cache": true,
     "refresh": false,
-    "cache_dir": "/tmp/fp-dcf-cache"
+    "cache_dir": "/tmp/fp-dcf-cache",
+    "max_cache_age_hours": 24
+  }
+}
+```
+
+每次估值输出都会包含 `data_freshness`。provider-backed run 会把缓存快照分为：
+
+* `fresh`：cache age 在允许窗口内
+* `stale`：cache age 超过允许窗口；输出会标记 `degraded=true`
+* `unknown`：cache 创建时间缺失或不可解析；输出会标记 `degraded=true`
+* `missing`：provider 数据结构性缺失；输出会标记 `degraded=true`
+* `user_supplied`：手工 structured input；FP-DCF 不强行判断新鲜度
+
+默认 cache age 窗口偏保守：包含 market price、shares-out、market cap 或市值口径资本结构输入的价格敏感快照使用 `24` 小时；statement-only 快照使用 `168` 小时。若工作流需要更严格或更宽松的规则，可用 `normalization.max_cache_age_hours` 覆盖。
+
+输出示例：
+
+```json
+{
+  "data_freshness": {
+    "provider": "yahoo",
+    "snapshot_as_of": "2026-04-24",
+    "cache_created_at": "2026-04-24T10:15:00+00:00",
+    "cache_age_hours": 2.4,
+    "freshness_class": "fresh",
+    "requires_refresh": false
   }
 }
 ```
@@ -613,6 +770,8 @@ provider-backed run 还会在 diagnostics 中输出缓存状态，例如：
 * `provider_cache_hit:akshare_baostock`
 * `provider_cache_refresh:akshare_baostock`
 * `provider_fallback:yahoo->akshare_baostock`
+* `provider_data_freshness:fresh`
+* `provider_data_freshness:stale`
 
 ## Structured output 方向
 

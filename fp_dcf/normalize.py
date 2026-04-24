@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -8,6 +9,8 @@ from pathlib import Path
 
 
 _PROVIDER_CACHE_VERSION = 3
+_PRICE_SENSITIVE_MAX_CACHE_AGE_HOURS = 24.0
+_STATEMENT_MAX_CACHE_AGE_HOURS = 168.0
 
 
 def _has_core_inputs(payload: dict) -> bool:
@@ -76,7 +79,32 @@ def _provider_cache_path(
     return cache_root / "providers" / provider_name / f"{digest}.json"
 
 
-def _load_provider_snapshot(cache_path: Path) -> dict | None:
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _to_utc_iso(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def _parse_datetime(value) -> datetime | None:
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _load_provider_cache(cache_path: Path) -> dict | None:
     if not cache_path.exists():
         return None
     try:
@@ -87,19 +115,146 @@ def _load_provider_snapshot(cache_path: Path) -> dict | None:
     if not isinstance(payload, dict):
         return None
     snapshot = payload.get("snapshot")
-    return snapshot if isinstance(snapshot, dict) else None
+    if not isinstance(snapshot, dict):
+        return None
+    return {
+        "snapshot": snapshot,
+        "cache_created_at": payload.get("cache_created_at"),
+    }
 
 
-def _write_provider_snapshot(cache_path: Path, snapshot: dict) -> None:
+def _load_provider_snapshot(cache_path: Path) -> dict | None:
+    cache = _load_provider_cache(cache_path)
+    return cache["snapshot"] if cache is not None else None
+
+
+def _write_provider_snapshot(cache_path: Path, snapshot: dict) -> str:
     cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_created_at = _to_utc_iso(_utc_now())
     envelope = {
         "cache_version": _PROVIDER_CACHE_VERSION,
+        "cache_created_at": cache_created_at,
         "snapshot": snapshot,
     }
     text = json.dumps(envelope, sort_keys=True, ensure_ascii=False)
     tmp_path = cache_path.with_suffix(f"{cache_path.suffix}.tmp")
     tmp_path.write_text(text + "\n", encoding="utf-8")
     tmp_path.replace(cache_path)
+    return cache_created_at
+
+
+def _snapshot_as_of(snapshot: dict, cache_created_at: str | None) -> str | None:
+    if snapshot.get("snapshot_as_of"):
+        return str(snapshot["snapshot_as_of"])
+    fundamentals = snapshot.get("fundamentals") or {}
+    if isinstance(fundamentals, dict) and fundamentals.get("last_report_period"):
+        return str(fundamentals["last_report_period"])
+    parsed_created_at = _parse_datetime(cache_created_at)
+    if parsed_created_at is not None:
+        return parsed_created_at.date().isoformat()
+    return None
+
+
+def _freshness_max_cache_age_hours(payload: dict, snapshot: dict) -> float:
+    normalization = payload.get("normalization") or {}
+    if not isinstance(normalization, dict):
+        normalization = {}
+    raw_override = normalization.get("max_cache_age_hours")
+    if raw_override is None:
+        raw_override = normalization.get("freshness_max_cache_age_hours")
+    try:
+        override = float(raw_override)
+    except (TypeError, ValueError):
+        override = None
+    if override is not None and override > 0:
+        return override
+
+    fundamentals = snapshot.get("fundamentals") or {}
+    assumptions = snapshot.get("assumptions") or {}
+    if not isinstance(fundamentals, dict):
+        fundamentals = {}
+    if not isinstance(assumptions, dict):
+        assumptions = {}
+
+    has_price_sensitive_inputs = any(
+        fundamentals.get(key) not in (None, "")
+        for key in ("market_price", "market_cap", "shares_out")
+    )
+    capital_structure_source = str(assumptions.get("capital_structure_source") or "")
+    if has_price_sensitive_inputs or "market_value" in capital_structure_source:
+        return _PRICE_SENSITIVE_MAX_CACHE_AGE_HOURS
+    return _STATEMENT_MAX_CACHE_AGE_HOURS
+
+
+def _provider_data_freshness(
+    provider_name: str,
+    snapshot: dict | None,
+    *,
+    cache_created_at: str | None,
+    now: datetime | None = None,
+    max_cache_age_hours: float | None = None,
+) -> dict:
+    now = (now or _utc_now()).astimezone(timezone.utc)
+    if not isinstance(snapshot, dict):
+        return {
+            "provider": provider_name,
+            "snapshot_as_of": None,
+            "cache_created_at": cache_created_at,
+            "cache_age_hours": None,
+            "freshness_class": "missing",
+            "requires_refresh": True,
+        }
+
+    parsed_created_at = _parse_datetime(cache_created_at)
+    if parsed_created_at is None:
+        return {
+            "provider": provider_name,
+            "snapshot_as_of": _snapshot_as_of(snapshot, cache_created_at),
+            "cache_created_at": cache_created_at,
+            "cache_age_hours": None,
+            "freshness_class": "unknown",
+            "requires_refresh": True,
+        }
+
+    age_hours = max((now - parsed_created_at).total_seconds() / 3600.0, 0.0)
+    freshness_class = "fresh"
+    if max_cache_age_hours is not None and age_hours > max_cache_age_hours:
+        freshness_class = "stale"
+    return {
+        "provider": provider_name,
+        "snapshot_as_of": _snapshot_as_of(snapshot, cache_created_at),
+        "cache_created_at": _to_utc_iso(parsed_created_at),
+        "cache_age_hours": round(age_hours, 3),
+        "freshness_class": freshness_class,
+        "requires_refresh": freshness_class != "fresh",
+    }
+
+
+def _attach_data_freshness(
+    payload: dict,
+    provider_name: str,
+    snapshot: dict | None,
+    *,
+    cache_created_at: str | None,
+) -> None:
+    max_cache_age_hours = (
+        _freshness_max_cache_age_hours(payload, snapshot) if isinstance(snapshot, dict) else None
+    )
+    freshness = _provider_data_freshness(
+        provider_name,
+        snapshot,
+        cache_created_at=cache_created_at,
+        max_cache_age_hours=max_cache_age_hours,
+    )
+    payload["_data_freshness"] = freshness
+    freshness_class = freshness["freshness_class"]
+    _append_prefill_diagnostic(payload, f"provider_data_freshness:{freshness_class}")
+    if freshness_class == "stale":
+        _append_prefill_warning(payload, "provider_data_stale")
+    elif freshness_class == "unknown":
+        _append_prefill_warning(payload, "provider_data_freshness_unknown")
+    elif freshness_class == "missing":
+        _append_prefill_warning(payload, "provider_data_missing")
 
 
 def _append_prefill_diagnostic(payload: dict, diagnostic: str) -> None:
@@ -163,11 +318,14 @@ def _normalize_with_provider(
     )
 
     snapshot = None
+    cache_created_at = None
     cache_status = "bypass"
     cache_path = _provider_cache_path(provider_name, payload, effective_cache_dir)
     if use_cache and not should_refresh:
-        snapshot = _load_provider_snapshot(cache_path)
-        if snapshot is not None:
+        cached = _load_provider_cache(cache_path)
+        if cached is not None:
+            snapshot = cached["snapshot"]
+            cache_created_at = cached.get("cache_created_at")
             cache_status = "hit"
 
     if snapshot is None:
@@ -176,11 +334,18 @@ def _normalize_with_provider(
             market=payload.get("market", "US"),
             statement_frequency=payload.get("statement_frequency") or "A",
         )
+        cache_created_at = _to_utc_iso(_utc_now())
         if use_cache:
-            _write_provider_snapshot(cache_path, snapshot)
+            cache_created_at = _write_provider_snapshot(cache_path, snapshot)
             cache_status = "refresh" if should_refresh else "miss"
 
     normalized = enrich_payload(payload, snapshot=snapshot)
+    _attach_data_freshness(
+        normalized,
+        provider_name,
+        snapshot,
+        cache_created_at=cache_created_at,
+    )
     if use_cache:
         _append_prefill_diagnostic(normalized, f"provider_cache_{cache_status}:{provider_name}")
     elif should_refresh:

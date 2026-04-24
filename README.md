@@ -25,6 +25,33 @@ python3 scripts/run_dcf.py --input examples/sample_input.json --pretty
 
 This returns structured JSON and, by default, auto-renders `png/svg` sensitivity heatmaps.
 
+## Use Scope
+
+FP-DCF is a valuation engine, not a stock-picking engine.
+
+Use it when the task is to:
+
+* estimate intrinsic value from explicit fundamentals and assumptions
+* compare base-case value with market price
+* reverse-engineer the growth rate implied by the current market price
+* generate `WACC / terminal-growth` sensitivity outputs
+* provide auditable valuation JSON for agents, research pipelines, dashboards, or downstream ranking systems
+
+Do not use it as:
+
+* a buy / sell recommendation system
+* a portfolio optimizer
+* a backtesting platform
+* a factor-ranking engine unrelated to valuation
+* a financial-sector valuation model for banks, insurers, brokers, or balance-sheet-driven companies unless a dedicated model is added
+* a substitute for industry research, competitive analysis, or management-quality judgment
+
+The correct mental model is:
+
+* industry research decides whether the business deserves a DCF
+* FP-DCF tests what valuation assumptions are required
+* `market_implied_growth` checks whether the market price is already too demanding
+
 ## Who this is for
 
 * agent / tool workflows that need machine-readable valuation output
@@ -57,6 +84,7 @@ Unlike many open-source DCF scripts, FP-DCF:
 * `steady_state_single_stage` solves market-implied long-term growth; `two_stage` and `three_stage` solve market-implied stage-1 growth
 * `WACC x Terminal Growth` sensitivity heatmaps
 * provider-backed normalization with Yahoo plus CN fallback via AkShare + BaoStock
+* provider `data_freshness` output with cache-age, stale, unknown, and user-supplied classifications
 * machine-readable diagnostics for downstream tools
 * explicit `requested_valuation_model` / `effective_valuation_model` output with no silent fallback on unknown `valuation_model`
 
@@ -65,6 +93,7 @@ Unlike many open-source DCF scripts, FP-DCF:
 ```json
 {
   "valuation_model": "three_stage",
+  "contract_version": "fp-dcf.valuation_output.v1",
   "requested_valuation_model": "three_stage",
   "effective_valuation_model": "three_stage",
   "valuation": {
@@ -73,6 +102,11 @@ Unlike many open-source DCF scripts, FP-DCF:
     "present_value_terminal": 1539144808713.01,
     "terminal_value": 3095373176764.22,
     "explicit_forecast_years": 8
+  },
+  "data_freshness": {
+    "provider": "user_supplied",
+    "freshness_class": "user_supplied",
+    "requires_refresh": false
   },
   "diagnostics": ["valuation_model_three_stage"],
   "warnings": []
@@ -83,6 +117,24 @@ Unlike many open-source DCF scripts, FP-DCF:
 
 The canonical JSON returned by `fp-dcf` is built from `ValuationOutput`. The main CLI may add `market_inputs`, `sensitivity`, and `artifacts` when those features are enabled.
 
+## Contracts
+
+The machine-readable contract lives under `contracts/`:
+
+* `contracts/valuation_input.schema.json`
+* `contracts/valuation_output.schema.json`
+* `contracts/data_freshness.schema.json`
+* `contracts/market_implied_growth.schema.json`
+* `contracts/sensitivity_summary.schema.json`
+
+Runtime valuation output also carries `contract_version`, currently `fp-dcf.valuation_output.v1`.
+
+Use `contract_version` in downstream agents, dashboards, and pipelines to decide whether a payload can be consumed without a compatibility shim.
+
+The strict runtime schema is for current `run_valuation()` output. Historical checked-in examples are validated separately through a legacy compatibility path, so the runtime contract does not need to stay loose for old artifacts.
+
+Schema compatibility is not the same as business-semantic compatibility. A payload can satisfy the schema and still reflect different assumptions, defaults, provider freshness, or degraded paths.
+
 ### Top-level output
 
 | Field | Type | Meaning |
@@ -90,6 +142,7 @@ The canonical JSON returned by `fp-dcf` is built from `ValuationOutput`. The mai
 | `ticker` | string | Ticker symbol used for the run. |
 | `market` | string | Market code such as `US` or `CN`. |
 | `valuation_model` | string | Effective model executed. |
+| `contract_version` | string | Machine-readable runtime contract identifier for downstream compatibility checks. |
 | `requested_valuation_model` | string \| null | Model requested before defaulting or validation. |
 | `effective_valuation_model` | string \| null | Model actually used after validation and default handling. |
 | `degraded` | bool | `true` when the run was structurally degraded. |
@@ -102,6 +155,7 @@ The canonical JSON returned by `fp-dcf` is built from `ValuationOutput`. The mai
 | `fcff` | object | Nested `FCFFSummary` block. |
 | `valuation` | object | Nested `ValuationSummary` block. |
 | `market_implied_growth` | object \| null | Nested `MarketImpliedGrowthOutput` block, omitted when disabled. |
+| `data_freshness` | object \| null | Nested `DataFreshnessSummary` block. |
 | `diagnostics` | list[string] | Machine-readable event codes. |
 | `warnings` | list[string] | Non-fatal quality, defaulting, or fallback warnings. |
 
@@ -113,6 +167,7 @@ The canonical JSON returned by `fp-dcf` is built from `ValuationOutput`. The mai
 * `fcff` (`FCFFSummary`): `anchor`, `anchor_method`, `selected_path`, `anchor_ebiat_path`, `anchor_cfo_path`, `ebiat_path_available`, `cfo_path_available`, `after_tax_interest`, `after_tax_interest_source`, `reconciliation_gap`, `reconciliation_gap_pct`, `anchor_mode`, `anchor_observation_count`, `delta_nwc_source`, `last_report_period`
 * `valuation` (`ValuationSummary`): `enterprise_value`, `equity_value`, `per_share_value`, `terminal_growth_rate`, `terminal_growth_rate_effective`, `present_value_stage1`, `present_value_stage2`, `present_value_terminal`, `terminal_value`, `terminal_value_share`, `explicit_forecast_years`, `stage1_years`, `stage2_years`, `stage2_decay_mode`
 * `market_implied_growth` (`MarketImpliedGrowthOutput`): `enabled`, `success`, `valuation_model`, `solved_field`, `solved_value`, `solver_used`, `lower_bound`, `upper_bound`, `iterations`, `residual`, `market_price`, `market_enterprise_value`, `base_case_per_share_value`, `base_case_enterprise_value`, `message`
+* `data_freshness` (`DataFreshnessSummary`): `provider`, `snapshot_as_of`, `cache_created_at`, `cache_age_hours`, `freshness_class`, `requires_refresh`
 * `market_inputs` (`MarketInputsSummary`, CLI-added when market-implied growth is present): `enterprise_value_market`, `enterprise_value_market_source`, `equity_value_market`, `market_price`, `market_price_source`, `shares_out`, `shares_out_source`, `net_debt`, `net_debt_source`
 * `sensitivity` summary (`SensitivityHeatmapOutput.to_summary_dict()`): `metric`, `metric_label`, `base_wacc`, `base_terminal_growth_rate`, `base_metric_value`, `market_price`, `wacc_axis`, `terminal_growth_axis`, `diagnostics`, `warnings`, and optional `grid` when `sensitivity.detail=true`
 * `artifacts` (CLI-added when chart rendering succeeds): `sensitivity_heatmap_path`, `sensitivity_heatmap_svg_path`
@@ -150,10 +205,15 @@ The separate `fp-dcf-sensitivity` command returns the full `SensitivityHeatmapOu
 * `provider_cache_hit:yahoo`
 * `provider_cache_miss:akshare_baostock`
 * `provider_fallback:yahoo->akshare_baostock`
+* `provider_data_freshness:fresh`
+* `provider_data_freshness:stale`
+* `data_freshness:user_supplied`
 * `valuation_model_missing_defaulted_to_steady_state_single_stage`
 * `capital_structure_weights_defaulted_to_0.7_0.3`
 * `delta_nwc_missing_assumed_zero`
 * `shares_out_missing_per_share_value_unavailable`
+* `provider_data_stale`
+* `provider_data_freshness_unknown`
 
 Current degradation reason keys are:
 
@@ -161,6 +221,9 @@ Current degradation reason keys are:
 * `degraded_due_to_assumed_zero_delta_nwc`
 * `degraded_due_to_ebiat_only_fcff_anchor`
 * `degraded_due_to_missing_shares_out`
+* `degraded_due_to_provider_data_stale`
+* `degraded_due_to_provider_data_freshness_unknown`
+* `degraded_due_to_provider_data_missing`
 
 ### Files written to disk
 
@@ -270,6 +333,73 @@ The intended `WACC` path is:
 * market-value-based equity and debt weights
 * explicit marginal tax shield on debt
 
+## How to use FP-DCF
+
+### 1. Structured input mode for serious research
+
+When you already have annual reports, filings, management guidance, broker models, or your own assumptions, prefer structured JSON.
+
+This mode is best for:
+
+* deep company research
+* important holding reviews
+* sensitivity analysis on key assumptions
+* preserving the full assumption chain
+
+Run:
+
+```bash
+python3 scripts/run_dcf.py --input examples/sample_input.json --output /tmp/out.json --pretty
+```
+
+### 2. Provider mode for quick screening
+
+When you only have a ticker and want an auditable initial valuation, use provider-backed normalization.
+
+US / international path:
+
+```json
+{
+  "ticker": "AAPL",
+  "market": "US",
+  "provider": "yahoo",
+  "statement_frequency": "A",
+  "valuation_model": "steady_state_single_stage",
+  "assumptions": {
+    "terminal_growth_rate": 0.03
+  }
+}
+```
+
+China A-share path:
+
+```json
+{
+  "ticker": "600519.SH",
+  "market": "CN",
+  "provider": "akshare_baostock",
+  "statement_frequency": "A",
+  "valuation_model": "steady_state_single_stage",
+  "assumptions": {
+    "terminal_growth_rate": 0.025
+  }
+}
+```
+
+### 3. Market-implied growth mode for price discipline
+
+When you want to answer "what growth rate does the current price imply?", enable:
+
+```json
+{
+  "market_implied_growth": {
+    "enabled": true
+  }
+}
+```
+
+Single-stage models solve long-term growth. Two-stage and three-stage models solve stage-1 growth.
+
 ## Executable entry points
 
 Run with a complete structured input:
@@ -326,7 +456,7 @@ When `market="CN"` and Yahoo normalization fails, FP-DCF automatically falls bac
 
 ## Valuation models
 
-FP-DCF `v0.5.1` supports these valuation models in the main valuation path:
+FP-DCF `v0.6.0` supports these valuation models in the main valuation path:
 
 * `steady_state_single_stage`
 * `two_stage`
@@ -603,7 +733,33 @@ You can also control normalization behavior from the JSON payload:
     "provider": "yahoo",
     "use_cache": true,
     "refresh": false,
-    "cache_dir": "/tmp/fp-dcf-cache"
+    "cache_dir": "/tmp/fp-dcf-cache",
+    "max_cache_age_hours": 24
+  }
+}
+```
+
+Every valuation output includes `data_freshness`. Provider-backed runs classify cached provider snapshots as:
+
+* `fresh`: cache age is within the allowed window
+* `stale`: cache age exceeds the allowed window; output is marked `degraded=true`
+* `unknown`: cache creation time is missing or unreadable; output is marked `degraded=true`
+* `missing`: provider data is structurally missing; output is marked `degraded=true`
+* `user_supplied`: structured manual input; FP-DCF does not force a freshness judgment
+
+Default cache-age windows are conservative: price-sensitive provider snapshots that include market price, shares-out, market cap, or market-value capital-structure inputs use `24` hours; statement-only snapshots use `168` hours. Override with `normalization.max_cache_age_hours` when a workflow has a stricter or looser freshness policy.
+
+Example output:
+
+```json
+{
+  "data_freshness": {
+    "provider": "yahoo",
+    "snapshot_as_of": "2026-04-24",
+    "cache_created_at": "2026-04-24T10:15:00+00:00",
+    "cache_age_hours": 2.4,
+    "freshness_class": "fresh",
+    "requires_refresh": false
   }
 }
 ```
@@ -617,6 +773,8 @@ Provider-backed runs also emit cache diagnostics such as:
 * `provider_cache_hit:akshare_baostock`
 * `provider_cache_refresh:akshare_baostock`
 * `provider_fallback:yahoo->akshare_baostock`
+* `provider_data_freshness:fresh`
+* `provider_data_freshness:stale`
 
 ## Structured output direction
 

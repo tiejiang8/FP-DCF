@@ -3,6 +3,9 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 
 
+VALUATION_OUTPUT_CONTRACT_VERSION = "fp-dcf.valuation_output.v1"
+
+
 @dataclass(slots=True)
 class TaxAssumptions:
     effective_tax_rate: float | None = None
@@ -100,6 +103,19 @@ class MarketInputsSummary:
 
 
 @dataclass(slots=True)
+class DataFreshnessSummary:
+    provider: str | None = None
+    snapshot_as_of: str | None = None
+    cache_created_at: str | None = None
+    cache_age_hours: float | None = None
+    freshness_class: str = "unknown"
+    requires_refresh: bool = True
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass(slots=True)
 class MarketImpliedGrowthInput:
     enabled: bool = False
     lower_bound: float = -0.5
@@ -160,6 +176,7 @@ class ValuationOutput:
     ticker: str
     market: str
     valuation_model: str
+    contract_version: str = VALUATION_OUTPUT_CONTRACT_VERSION
     requested_valuation_model: str | None = None
     effective_valuation_model: str | None = None
     degraded: bool = False
@@ -172,6 +189,7 @@ class ValuationOutput:
     fcff: FCFFSummary = field(default_factory=FCFFSummary)
     valuation: ValuationSummary = field(default_factory=ValuationSummary)
     market_implied_growth: MarketImpliedGrowthOutput | None = None
+    data_freshness: DataFreshnessSummary | None = None
     diagnostics: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -179,6 +197,8 @@ class ValuationOutput:
         payload = asdict(self)
         if payload.get("market_implied_growth") is None:
             payload.pop("market_implied_growth", None)
+        if payload.get("data_freshness") is None:
+            payload.pop("data_freshness", None)
         return payload
 
 

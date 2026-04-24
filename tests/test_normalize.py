@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+import json
 import sys
 import types
 from pathlib import Path
 
 import pytest
 
+import fp_dcf.normalize as normalize_module
 from fp_dcf import normalize_payload
 
 
@@ -181,6 +184,10 @@ def test_normalize_payload_uses_yahoo_provider_when_core_inputs_missing(tmp_path
     assert out["fundamentals"]["ebit"] == 100.0
     assert "provider_normalization:yahoo:A" in out["_prefill_diagnostics"]
     assert "provider_cache_miss:yahoo" in out["_prefill_diagnostics"]
+    assert out["_data_freshness"]["provider"] == "yahoo"
+    assert out["_data_freshness"]["freshness_class"] == "fresh"
+    assert out["_data_freshness"]["requires_refresh"] is False
+    assert out["_data_freshness"]["cache_age_hours"] < 0.1
 
 
 def test_normalize_payload_supports_explicit_akshare_baostock_provider(tmp_path: Path):
@@ -198,6 +205,8 @@ def test_normalize_payload_supports_explicit_akshare_baostock_provider(tmp_path:
     assert out["fundamentals"]["ebit"] == 120.0
     assert "provider_normalization:akshare_baostock:A" in out["_prefill_diagnostics"]
     assert "provider_cache_miss:akshare_baostock" in out["_prefill_diagnostics"]
+    assert out["_data_freshness"]["provider"] == "akshare_baostock"
+    assert out["_data_freshness"]["freshness_class"] == "fresh"
 
 
 def test_normalize_payload_skips_provider_when_core_inputs_present():
@@ -277,6 +286,80 @@ def test_normalize_payload_force_refresh_bypasses_cached_snapshot(tmp_path: Path
     assert out_first["fundamentals"]["ebit"] == 100.0
     assert out_second["fundamentals"]["ebit"] == 200.0
     assert "provider_cache_refresh:yahoo" in out_second["_prefill_diagnostics"]
+
+
+def test_normalize_payload_marks_stale_provider_cache(tmp_path: Path):
+    _install_fake_yahoo_provider()
+    payload = {"ticker": "AAPL", "market": "US"}
+    cache_path = normalize_module._provider_cache_path("yahoo", payload, tmp_path)
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_created_at = (datetime.now(timezone.utc) - timedelta(hours=200)).isoformat(
+        timespec="seconds"
+    )
+    cache_path.write_text(
+        json.dumps(
+            {
+                "cache_version": 3,
+                "cache_created_at": cache_created_at,
+                "snapshot": {
+                    "provider": "yahoo",
+                    "normalized_symbol": "AAPL",
+                    "assumptions": {"risk_free_rate": 0.04, "beta": 1.1},
+                    "fundamentals": {
+                        "ebit": 100.0,
+                        "last_report_period": "2025-12-31",
+                    },
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    try:
+        out = normalize_payload(payload, cache_dir=tmp_path)
+    finally:
+        sys.modules.pop("fp_dcf.providers.yahoo", None)
+
+    assert out["_data_freshness"]["freshness_class"] == "stale"
+    assert out["_data_freshness"]["snapshot_as_of"] == "2025-12-31"
+    assert out["_data_freshness"]["cache_age_hours"] >= 200.0
+    assert out["_data_freshness"]["requires_refresh"] is True
+    assert "provider_data_freshness:stale" in out["_prefill_diagnostics"]
+    assert "provider_data_stale" in out["_prefill_warnings"]
+
+
+def test_normalize_payload_marks_unknown_provider_cache_without_created_at(tmp_path: Path):
+    _install_fake_yahoo_provider()
+    payload = {"ticker": "AAPL", "market": "US"}
+    cache_path = normalize_module._provider_cache_path("yahoo", payload, tmp_path)
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(
+        json.dumps(
+            {
+                "cache_version": 3,
+                "snapshot": {
+                    "provider": "yahoo",
+                    "normalized_symbol": "AAPL",
+                    "assumptions": {"risk_free_rate": 0.04, "beta": 1.1},
+                    "fundamentals": {"ebit": 100.0},
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    try:
+        out = normalize_payload(payload, cache_dir=tmp_path)
+    finally:
+        sys.modules.pop("fp_dcf.providers.yahoo", None)
+
+    assert out["_data_freshness"]["freshness_class"] == "unknown"
+    assert out["_data_freshness"]["cache_age_hours"] is None
+    assert out["_data_freshness"]["requires_refresh"] is True
+    assert "provider_data_freshness:unknown" in out["_prefill_diagnostics"]
+    assert "provider_data_freshness_unknown" in out["_prefill_warnings"]
 
 
 def test_normalize_payload_falls_back_from_yahoo_to_akshare_baostock_for_cn(tmp_path: Path):

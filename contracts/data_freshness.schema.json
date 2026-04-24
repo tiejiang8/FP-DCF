@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fp-dcf.dev/contracts/data_freshness.schema.json",
+  "title": "FP-DCF Data Freshness",
+  "description": "FP-DCF data freshness schema. Schema version: fp-dcf.data_freshness.schema.v1.",
+  "$comment": "Schema version: fp-dcf.data_freshness.schema.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "provider",
+    "freshness_class",
+    "requires_refresh"
+  ],
+  "properties": {
+    "provider": {
+      "type": "string",
+      "minLength": 1
+    },
+    "snapshot_as_of": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date"
+    },
+    "cache_created_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "cache_age_hours": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "freshness_class": {
+      "type": "string",
+      "enum": [
+        "fresh",
+        "stale",
+        "unknown",
+        "missing",
+        "user_supplied"
+      ]
+    },
+    "requires_refresh": {
+      "type": "boolean"
+    }
+  }
+}

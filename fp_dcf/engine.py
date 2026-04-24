@@ -10,6 +10,7 @@ from .market_implied_growth import (
 )
 from .schemas import (
     CapitalStructure,
+    DataFreshnessSummary,
     FCFFSummary,
     MarketImpliedGrowthOutput,
     TaxAssumptions,
@@ -45,6 +46,12 @@ def _coerce_bool(value, *, default: bool = False) -> bool:
     return bool(value)
 
 
+def _coerce_string(value) -> str | None:
+    if value in (None, ""):
+        return None
+    return str(value)
+
+
 def _append_once(items: list[str], item: str) -> None:
     if item not in items:
         items.append(item)
@@ -52,6 +59,50 @@ def _append_once(items: list[str], item: str) -> None:
 
 def _mark_degraded(reasons: list[str], key: str) -> None:
     _append_once(reasons, key)
+
+
+def _resolve_data_freshness(
+    payload: dict,
+    *,
+    warnings: list[str],
+    diagnostics: list[str],
+    degradation_reasons: list[str],
+) -> DataFreshnessSummary:
+    raw = payload.get("_data_freshness")
+    if not isinstance(raw, dict):
+        freshness = DataFreshnessSummary(
+            provider="user_supplied",
+            snapshot_as_of=_coerce_string(payload.get("as_of_date")),
+            cache_created_at=None,
+            cache_age_hours=None,
+            freshness_class="user_supplied",
+            requires_refresh=False,
+        )
+    else:
+        freshness_class = _coerce_string(raw.get("freshness_class")) or "unknown"
+        freshness = DataFreshnessSummary(
+            provider=_coerce_string(raw.get("provider")),
+            snapshot_as_of=_coerce_string(raw.get("snapshot_as_of")),
+            cache_created_at=_coerce_string(raw.get("cache_created_at")),
+            cache_age_hours=_coerce_float(raw.get("cache_age_hours")),
+            freshness_class=freshness_class,
+            requires_refresh=_coerce_bool(raw.get("requires_refresh"), default=True),
+        )
+
+    _append_once(diagnostics, f"data_freshness:{freshness.freshness_class}")
+    if freshness.freshness_class == "stale":
+        _append_once(warnings, "provider_data_stale")
+        _mark_degraded(degradation_reasons, "degraded_due_to_provider_data_stale")
+    elif freshness.freshness_class == "unknown":
+        _append_once(warnings, "provider_data_freshness_unknown")
+        _mark_degraded(
+            degradation_reasons,
+            "degraded_due_to_provider_data_freshness_unknown",
+        )
+    elif freshness.freshness_class == "missing":
+        _append_once(warnings, "provider_data_missing")
+        _mark_degraded(degradation_reasons, "degraded_due_to_provider_data_missing")
+    return freshness
 
 
 def _resolve_requested_valuation_model(
@@ -1570,6 +1621,13 @@ def run_valuation(payload: dict) -> ValuationOutput:
             "degraded_due_to_missing_shares_out",
         )
 
+    data_freshness = _resolve_data_freshness(
+        payload,
+        warnings=warnings,
+        diagnostics=diagnostics,
+        degradation_reasons=degradation_reasons,
+    )
+
     degraded = bool(degradation_reasons)
 
     market_implied_growth = _build_market_implied_growth_summary(
@@ -1599,6 +1657,7 @@ def run_valuation(payload: dict) -> ValuationOutput:
         fcff=fcff,
         valuation=valuation,
         market_implied_growth=market_implied_growth,
+        data_freshness=data_freshness,
         diagnostics=diagnostics,
         warnings=warnings,
     )

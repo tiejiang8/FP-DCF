@@ -141,6 +141,58 @@ def test_run_valuation_single_stage_from_fundamentals():
     assert "tax_rate_paths_are_separated" in out.diagnostics
 
 
+def test_run_valuation_marks_manual_input_as_user_supplied_freshness():
+    out = run_valuation(_two_stage_payload())
+
+    assert out.data_freshness is not None
+    assert out.data_freshness.provider == "user_supplied"
+    assert out.data_freshness.freshness_class == "user_supplied"
+    assert out.data_freshness.requires_refresh is False
+    assert out.degraded is False
+    assert "data_freshness:user_supplied" in out.diagnostics
+
+
+def test_run_valuation_marks_stale_provider_data_degraded():
+    payload = _single_stage_payload()
+    payload["_data_freshness"] = {
+        "provider": "yahoo",
+        "snapshot_as_of": "2025-12-31",
+        "cache_created_at": "2026-04-01T00:00:00+00:00",
+        "cache_age_hours": 300.0,
+        "freshness_class": "stale",
+        "requires_refresh": True,
+    }
+
+    out = run_valuation(payload)
+
+    assert out.data_freshness is not None
+    assert out.data_freshness.provider == "yahoo"
+    assert out.data_freshness.freshness_class == "stale"
+    assert out.degraded is True
+    assert "provider_data_stale" in out.warnings
+    assert "degraded_due_to_provider_data_stale" in out.degradation_reasons
+
+
+def test_run_valuation_marks_unknown_provider_freshness_degraded():
+    payload = _single_stage_payload()
+    payload["_data_freshness"] = {
+        "provider": "yahoo",
+        "snapshot_as_of": None,
+        "cache_created_at": None,
+        "cache_age_hours": None,
+        "freshness_class": "unknown",
+        "requires_refresh": True,
+    }
+
+    out = run_valuation(payload)
+
+    assert out.data_freshness is not None
+    assert out.data_freshness.freshness_class == "unknown"
+    assert out.degraded is True
+    assert "provider_data_freshness_unknown" in out.warnings
+    assert "degraded_due_to_provider_data_freshness_unknown" in out.degradation_reasons
+
+
 def test_run_valuation_prefers_cfo_path_and_reports_reconciliation_gap():
     payload = {
         "ticker": "TEST",

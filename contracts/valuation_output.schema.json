@@ -1,0 +1,426 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fp-dcf.dev/contracts/valuation_output.schema.json",
+  "title": "FP-DCF Valuation Output",
+  "description": "Strict FP-DCF runtime valuation output schema. Runtime contract_version must be fp-dcf.valuation_output.v1. Schema version: fp-dcf.valuation_output.schema.v1.",
+  "$comment": "Schema version: fp-dcf.valuation_output.schema.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ticker",
+    "market",
+    "valuation_model",
+    "contract_version",
+    "requested_valuation_model",
+    "effective_valuation_model",
+    "degraded",
+    "degradation_reasons",
+    "currency",
+    "as_of_date",
+    "tax",
+    "wacc_inputs",
+    "capital_structure",
+    "fcff",
+    "valuation",
+    "data_freshness",
+    "diagnostics",
+    "warnings"
+  ],
+  "properties": {
+    "ticker": {
+      "type": "string",
+      "minLength": 1
+    },
+    "market": {
+      "type": "string",
+      "minLength": 1
+    },
+    "valuation_model": {
+      "type": "string",
+      "enum": [
+        "steady_state_single_stage",
+        "two_stage",
+        "three_stage"
+      ]
+    },
+    "contract_version": {
+      "type": "string",
+      "const": "fp-dcf.valuation_output.v1"
+    },
+    "requested_valuation_model": {
+      "$ref": "#/$defs/nullableString"
+    },
+    "effective_valuation_model": {
+      "$ref": "#/$defs/nullableString"
+    },
+    "degraded": {
+      "type": "boolean"
+    },
+    "degradation_reasons": {
+      "$ref": "#/$defs/stringArray"
+    },
+    "currency": {
+      "$ref": "#/$defs/nullableString"
+    },
+    "as_of_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "tax": {
+      "$ref": "#/$defs/taxAssumptions"
+    },
+    "wacc_inputs": {
+      "$ref": "#/$defs/waccInputs"
+    },
+    "capital_structure": {
+      "$ref": "#/$defs/capitalStructure"
+    },
+    "fcff": {
+      "$ref": "#/$defs/fcffSummary"
+    },
+    "valuation": {
+      "$ref": "#/$defs/valuationSummary"
+    },
+    "market_implied_growth": {
+      "$ref": "https://fp-dcf.dev/contracts/market_implied_growth.schema.json"
+    },
+    "data_freshness": {
+      "$ref": "https://fp-dcf.dev/contracts/data_freshness.schema.json"
+    },
+    "market_inputs": {
+      "$ref": "#/$defs/marketInputsSummary"
+    },
+    "sensitivity": {
+      "$ref": "https://fp-dcf.dev/contracts/sensitivity_summary.schema.json"
+    },
+    "artifacts": {
+      "$ref": "#/$defs/artifacts"
+    },
+    "diagnostics": {
+      "$ref": "#/$defs/stringArray"
+    },
+    "warnings": {
+      "$ref": "#/$defs/stringArray"
+    }
+  },
+  "$defs": {
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sensitivity_heatmap_path",
+        "sensitivity_heatmap_svg_path"
+      ],
+      "properties": {
+        "sensitivity_heatmap_path": {
+          "type": "string"
+        },
+        "sensitivity_heatmap_svg_path": {
+          "type": "string"
+        }
+      }
+    },
+    "capitalStructure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "equity_weight",
+        "debt_weight",
+        "source"
+      ],
+      "properties": {
+        "equity_weight": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "debt_weight": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "source": {
+          "$ref": "#/$defs/nullableString"
+        }
+      }
+    },
+    "fcffSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "anchor",
+        "anchor_method",
+        "selected_path",
+        "anchor_ebiat_path",
+        "anchor_cfo_path",
+        "ebiat_path_available",
+        "cfo_path_available",
+        "after_tax_interest",
+        "after_tax_interest_source",
+        "reconciliation_gap",
+        "reconciliation_gap_pct",
+        "anchor_mode",
+        "anchor_observation_count",
+        "delta_nwc_source",
+        "last_report_period"
+      ],
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "anchor_method": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "selected_path": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "anchor_ebiat_path": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "anchor_cfo_path": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "ebiat_path_available": {
+          "$ref": "#/$defs/nullableBoolean"
+        },
+        "cfo_path_available": {
+          "$ref": "#/$defs/nullableBoolean"
+        },
+        "after_tax_interest": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "after_tax_interest_source": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "reconciliation_gap": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "reconciliation_gap_pct": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "anchor_mode": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "anchor_observation_count": {
+          "$ref": "#/$defs/nullableInteger"
+        },
+        "delta_nwc_source": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "last_report_period": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        }
+      }
+    },
+    "marketInputsSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enterprise_value_market",
+        "enterprise_value_market_source",
+        "equity_value_market",
+        "market_price",
+        "market_price_source",
+        "shares_out",
+        "shares_out_source",
+        "net_debt",
+        "net_debt_source"
+      ],
+      "properties": {
+        "enterprise_value_market": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "enterprise_value_market_source": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "equity_value_market": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "market_price": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "market_price_source": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "shares_out": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "shares_out_source": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "net_debt": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "net_debt_source": {
+          "$ref": "#/$defs/nullableString"
+        }
+      }
+    },
+    "nullableBoolean": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "nullableInteger": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "nullableNumber": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "nullableString": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "stringArray": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "taxAssumptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "effective_tax_rate",
+        "effective_tax_rate_source",
+        "marginal_tax_rate",
+        "marginal_tax_rate_source"
+      ],
+      "properties": {
+        "effective_tax_rate": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "effective_tax_rate_source": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "marginal_tax_rate": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "marginal_tax_rate_source": {
+          "$ref": "#/$defs/nullableString"
+        }
+      }
+    },
+    "valuationSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enterprise_value",
+        "equity_value",
+        "per_share_value",
+        "terminal_growth_rate",
+        "terminal_growth_rate_effective",
+        "present_value_stage1",
+        "present_value_stage2",
+        "present_value_terminal",
+        "terminal_value",
+        "terminal_value_share",
+        "explicit_forecast_years",
+        "stage1_years",
+        "stage2_years",
+        "stage2_decay_mode"
+      ],
+      "properties": {
+        "enterprise_value": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "equity_value": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "per_share_value": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "terminal_growth_rate": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "terminal_growth_rate_effective": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "present_value_stage1": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "present_value_stage2": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "present_value_terminal": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "terminal_value": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "terminal_value_share": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "explicit_forecast_years": {
+          "$ref": "#/$defs/nullableInteger"
+        },
+        "stage1_years": {
+          "$ref": "#/$defs/nullableInteger"
+        },
+        "stage2_years": {
+          "$ref": "#/$defs/nullableInteger"
+        },
+        "stage2_decay_mode": {
+          "$ref": "#/$defs/nullableString"
+        }
+      }
+    },
+    "waccInputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "risk_free_rate",
+        "risk_free_rate_source",
+        "equity_risk_premium",
+        "equity_risk_premium_source",
+        "beta",
+        "beta_source",
+        "cost_of_equity",
+        "pre_tax_cost_of_debt",
+        "pre_tax_cost_of_debt_source",
+        "wacc"
+      ],
+      "properties": {
+        "risk_free_rate": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "risk_free_rate_source": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "equity_risk_premium": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "equity_risk_premium_source": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "beta": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "beta_source": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "cost_of_equity": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "pre_tax_cost_of_debt": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "pre_tax_cost_of_debt_source": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "wacc": {
+          "$ref": "#/$defs/nullableNumber"
+        }
+      }
+    }
+  }
+}

@@ -1,9 +1,11 @@
 from fp_dcf import (
+    DataFreshnessSummary,
     MarketImpliedGrowthInput,
     MarketImpliedGrowthOutput,
     SensitivityHeatmapOutput,
     ValuationOutput,
     ValuationSummary,
+    VALUATION_OUTPUT_CONTRACT_VERSION,
 )
 
 
@@ -17,6 +19,7 @@ def test_valuation_output_defaults_are_stable():
     assert result.ticker == "AAPL"
     assert result.market == "US"
     assert result.valuation_model == "steady_state_single_stage"
+    assert result.contract_version == VALUATION_OUTPUT_CONTRACT_VERSION
     assert result.requested_valuation_model is None
     assert result.effective_valuation_model is None
     assert result.degraded is False
@@ -71,6 +74,28 @@ def test_market_implied_growth_output_serializes_fields():
     assert payload["solved_value"] == 0.1362
     assert payload["market_price"] == 258.86
     assert payload["base_case_per_share_value"] == 150.85
+
+
+def test_data_freshness_summary_serializes_fields():
+    summary = DataFreshnessSummary(
+        provider="yahoo",
+        snapshot_as_of="2026-04-24",
+        cache_created_at="2026-04-24T10:15:00+00:00",
+        cache_age_hours=2.4,
+        freshness_class="fresh",
+        requires_refresh=False,
+    )
+
+    payload = summary.to_dict()
+
+    assert payload == {
+        "provider": "yahoo",
+        "snapshot_as_of": "2026-04-24",
+        "cache_created_at": "2026-04-24T10:15:00+00:00",
+        "cache_age_hours": 2.4,
+        "freshness_class": "fresh",
+        "requires_refresh": False,
+    }
 
 
 def test_sensitivity_heatmap_output_defaults_are_stable():
@@ -191,6 +216,7 @@ def test_valuation_output_serializes_requested_and_effective_models():
     payload = result.to_dict()
 
     assert payload["valuation_model"] == "three_stage"
+    assert payload["contract_version"] == VALUATION_OUTPUT_CONTRACT_VERSION
     assert payload["requested_valuation_model"] == "three_stage"
     assert payload["effective_valuation_model"] == "three_stage"
     assert payload["degraded"] is True

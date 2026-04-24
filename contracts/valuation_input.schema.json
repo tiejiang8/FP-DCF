@@ -1,0 +1,338 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fp-dcf.dev/contracts/valuation_input.schema.json",
+  "title": "FP-DCF Valuation Input",
+  "description": "FP-DCF valuation input schema. Schema version: fp-dcf.valuation_input.schema.v1.",
+  "$comment": "Schema version: fp-dcf.valuation_input.schema.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ticker",
+    "market",
+    "valuation_model",
+    "assumptions"
+  ],
+  "properties": {
+    "ticker": {
+      "type": "string",
+      "minLength": 1
+    },
+    "market": {
+      "type": "string",
+      "minLength": 1
+    },
+    "currency": {
+      "type": "string"
+    },
+    "as_of_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "statement_frequency": {
+      "type": "string",
+      "enum": [
+        "A",
+        "Q",
+        "TTM"
+      ]
+    },
+    "provider": {
+      "type": "string",
+      "enum": [
+        "yahoo",
+        "akshare_baostock"
+      ]
+    },
+    "valuation_model": {
+      "type": "string",
+      "enum": [
+        "steady_state_single_stage",
+        "two_stage",
+        "three_stage"
+      ]
+    },
+    "assumptions": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": true,
+      "properties": {
+        "effective_tax_rate": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "marginal_tax_rate": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "risk_free_rate": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "equity_risk_premium": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "beta": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "pre_tax_cost_of_debt": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "equity_weight": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "debt_weight": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "terminal_growth_rate": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "high_growth_rate": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "high_growth_years": {
+          "$ref": "#/$defs/nullableInteger"
+        },
+        "stage1_growth_rate": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "stage1_years": {
+          "$ref": "#/$defs/nullableInteger"
+        },
+        "stage2_end_growth_rate": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "stage2_years": {
+          "$ref": "#/$defs/nullableInteger"
+        },
+        "stage2_decay_mode": {
+          "type": "string"
+        }
+      }
+    },
+    "fundamentals": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "fcff_anchor": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "ebit": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "ocf": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "da": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "capex": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "delta_nwc": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "net_debt": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "shares_out": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "last_report_period": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        }
+      }
+    },
+    "market_inputs": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enterprise_value_market": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "market_price": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "shares_out": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "net_debt": {
+          "$ref": "#/$defs/nullableNumber"
+        }
+      }
+    },
+    "market_implied_growth": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "lower_bound": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "upper_bound": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "solver": {
+          "type": "string"
+        },
+        "tolerance": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "max_iterations": {
+          "$ref": "#/$defs/nullableInteger"
+        }
+      }
+    },
+    "sensitivity": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "metric": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "boolean"
+        },
+        "include_grid": {
+          "type": "boolean"
+        },
+        "chart_path": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "wacc_range_bps": {
+          "$ref": "#/$defs/nullableInteger"
+        },
+        "wacc_step_bps": {
+          "$ref": "#/$defs/nullableInteger"
+        },
+        "growth_range_bps": {
+          "$ref": "#/$defs/nullableInteger"
+        },
+        "growth_step_bps": {
+          "$ref": "#/$defs/nullableInteger"
+        }
+      }
+    },
+    "normalization": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": [
+            "yahoo",
+            "akshare_baostock"
+          ]
+        },
+        "use_cache": {
+          "type": "boolean"
+        },
+        "refresh": {
+          "type": "boolean"
+        },
+        "cache_dir": {
+          "type": "string"
+        },
+        "max_cache_age_hours": {
+          "$ref": "#/$defs/nullableNumber"
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "valuation_model": {
+            "const": "steady_state_single_stage"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "assumptions": {
+            "required": [
+              "terminal_growth_rate"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "valuation_model": {
+            "const": "two_stage"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "assumptions": {
+            "required": [
+              "terminal_growth_rate"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "stage1_growth_rate",
+                  "stage1_years"
+                ]
+              },
+              {
+                "required": [
+                  "high_growth_rate",
+                  "high_growth_years"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "valuation_model": {
+            "const": "three_stage"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "assumptions": {
+            "required": [
+              "terminal_growth_rate",
+              "stage1_growth_rate",
+              "stage1_years",
+              "stage2_end_growth_rate",
+              "stage2_years"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "nullableInteger": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "nullableNumber": {
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  }
+}

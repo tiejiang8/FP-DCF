@@ -6,6 +6,7 @@ from .normalize import normalize_payload
 from .sensitivity import build_wacc_terminal_growth_sensitivity
 from .schemas import (
     CapitalStructure,
+    DataFreshnessSummary,
     FCFFSummary,
     MarketImpliedGrowthInput,
     MarketImpliedGrowthOutput,
@@ -14,11 +15,13 @@ from .schemas import (
     TaxAssumptions,
     ValuationOutput,
     ValuationSummary,
+    VALUATION_OUTPUT_CONTRACT_VERSION,
     WACCInputs,
 )
 
 __all__ = [
     "CapitalStructure",
+    "DataFreshnessSummary",
     "FCFFSummary",
     "MarketImpliedGrowthInput",
     "MarketImpliedGrowthOutput",
@@ -27,6 +30,7 @@ __all__ = [
     "TaxAssumptions",
     "ValuationOutput",
     "ValuationSummary",
+    "VALUATION_OUTPUT_CONTRACT_VERSION",
     "WACCInputs",
     "build_wacc_terminal_growth_sensitivity",
     "run_valuation",
@@ -34,4 +38,4 @@ __all__ = [
     "resolve_market_inputs",
 ]
 
-__version__ = "0.5.1"
+__version__ = "0.6.0"

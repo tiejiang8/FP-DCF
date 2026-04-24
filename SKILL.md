@@ -7,7 +7,7 @@ user-invocable: true
 
 # FP-DCF
 
-Version: `v0.5.1`
+Version: `v0.6.0`
 
 ## Repository Workflow Notice
 
@@ -16,6 +16,45 @@ Version: `v0.5.1`
 - If a default workflow suggests opening a branch or PR, treat that as incorrect for this repository.
 
 Use this skill when the task is to estimate intrinsic value from structured fundamentals and assumption inputs using a disciplined, auditable DCF workflow.
+
+## Invocation Scope
+
+Use this skill when the user asks for:
+
+- intrinsic value
+- DCF valuation
+- `FCFF` / `WACC` based valuation
+- market-implied growth
+- what growth rate is implied by the current market price
+- `WACC / terminal-growth` sensitivity
+- auditable valuation JSON for a company
+
+Do not use this skill as the only answer when the user asks:
+
+- should I buy or sell this stock
+- which stock is better
+- build me a portfolio
+- rank an industry
+- backtest a strategy
+- analyze a bank, insurer, broker, or financial-sector company
+
+For investment-report tasks, FP-DCF may be used only as the valuation layer. The agent must still handle:
+
+- industry structure
+- competitive advantage
+- business quality
+- revenue / margin drivers
+- balance-sheet risk
+- management and capital allocation
+- valuation conclusion
+
+## Model Selection Rule
+
+- Use `steady_state_single_stage` when the company is mature, normalized, or the user wants a conservative base case.
+- Use `two_stage` when there is a defensible explicit high-growth period followed by stable growth.
+- Use `three_stage` when high growth is expected to fade gradually before terminal growth.
+- Use `market_implied_growth.enabled=true` when the user asks what the current price implies.
+- Use sensitivity output by default unless the environment lacks `matplotlib` or the user asks for JSON-only output.
 
 ## Runtime Contract
 
@@ -84,7 +123,7 @@ Minimum required values for a useful result:
 - `assumptions.pre_tax_cost_of_debt`
 - `fundamentals.fcff_anchor` or `fundamentals.ebit`
 
-Supported `valuation_model` values in `v0.5.1`:
+Supported `valuation_model` values in `v0.6.0`:
 
 - `steady_state_single_stage`
 - `two_stage`
@@ -157,6 +196,7 @@ The payload can also drive normalization behavior through an optional `normaliza
 - `normalization.use_cache`
 - `normalization.refresh`
 - `normalization.cache_dir`
+- `normalization.max_cache_age_hours`
 
 The payload can also request sensitivity analysis through an optional `sensitivity` object:
 
@@ -190,6 +230,16 @@ Sensitivity output is enabled by default. To disable it for a specific run:
 - set `sensitivity.enabled=false`
 
 Live provider-backed runs are inherently date-sensitive. Do not hard-code expected valuation numbers when validating this path; validate the presence and plausibility of the returned fields instead.
+
+Provider-backed runs return `data_freshness`:
+
+- `fresh`: provider cache age is within the allowed window
+- `stale`: provider cache age exceeds the allowed window; treat the valuation as degraded
+- `unknown`: cache creation time is missing or unreadable; treat the valuation as degraded
+- `missing`: provider data is structurally missing; treat the valuation as degraded or fail if a required field is unavailable
+- `user_supplied`: manual structured input; do not force a freshness judgment
+
+Default freshness windows are `24` hours for price-sensitive provider snapshots and `168` hours for statement-only snapshots. Use `--refresh-provider`, `normalization.refresh=true`, or a stricter `normalization.max_cache_age_hours` when the user asks for current market data.
 
 ## Core Rules
 
@@ -235,6 +285,7 @@ If all paths fail, flag the result as degraded rather than pretending the estima
 Always return:
 
 - valuation model used
+- `contract_version`
 - `requested_valuation_model`
 - `effective_valuation_model`
 - `degraded`
@@ -250,9 +301,24 @@ Always return:
 - `valuation.terminal_value_share`
 - `valuation.explicit_forecast_years`
 - `market_implied_growth` when that block is enabled and valid
+- `data_freshness` with `provider`, `snapshot_as_of`, `cache_created_at`, `cache_age_hours`, `freshness_class`, and `requires_refresh`
 - provider cache status diagnostics when provider-backed normalization is used
 - diagnostics, warnings, and degradation flags
 - by default, return a compact sensitivity summary plus both chart file paths
+
+Canonical JSON Schema contracts live in:
+
+- `contracts/valuation_input.schema.json`
+- `contracts/valuation_output.schema.json`
+- `contracts/data_freshness.schema.json`
+- `contracts/market_implied_growth.schema.json`
+- `contracts/sensitivity_summary.schema.json`
+
+Treat `contracts/` as machine contracts, not as loose documentation.
+
+`contract_version` exists so downstream agents and pipelines can make explicit compatibility decisions.
+
+Schema-valid does not guarantee business-semantic equivalence. Differences in assumptions, defaults, freshness, and degraded execution paths can still materially change how the output should be interpreted.
 
 ## Execution Notes
 
@@ -261,6 +327,8 @@ Always return:
 - If the payload only contains `ticker/market` plus light assumptions, rely on provider-backed normalization instead of fabricating fundamentals.
 - Use the default provider cache for repeated runs on the same ticker unless the user explicitly asks for fresh data.
 - If the user asks for the latest market or statement snapshot, add `--refresh-provider` or set `normalization.refresh=true`.
+- If `data_freshness.freshness_class` is `stale`, `unknown`, or `missing`, surface the warning and avoid presenting the valuation as current.
+- If `data_freshness.requires_refresh=true` and the user asked for current market conditions, rerun with `--refresh-provider`.
 - If the user asks for a valuation sensitivity table or heatmap, prefer the main runner with its default sensitivity output and auto-generated chart path over a separate second command.
 - If the caller needs the full numeric heatmap grid in JSON, set `sensitivity.detail=true` instead of bloating the default output for every run.
 - Only use `--sensitivity-chart-output` or `sensitivity.chart_path` when the caller explicitly wants to override the default artifact location.
@@ -271,7 +339,7 @@ Always return:
 - If `valuation_model=three_stage` is missing `stage1_growth_rate`, `stage1_years`, `stage2_end_growth_rate`, `stage2_years`, or `terminal_growth_rate`, fail with a clear error instead of falling back.
 - If `valuation_model` is unknown, fail with an error containing `unsupported valuation_model`; do not silently remap it to another model.
 - Do not silently degrade a requested `three_stage` valuation into `two_stage` or `steady_state_single_stage`.
-- Keep the market-implied growth contract stable in `v0.5.1`: `market_implied_growth` remains the only formal market-implied block.
+- Keep the market-implied growth contract stable in `v0.6.0`: `market_implied_growth` remains the only formal market-implied block.
 - Keep `market_implied_growth` as the only formal market-implied block and derive the solved field from `valuation_model`.
 - Reject legacy market-implied inputs with explicit errors.
 - If the user wants single-stage market-implied growth, route that request through `payload.market_implied_growth.enabled=true` and let `valuation_model=steady_state_single_stage` determine the solved field.
@@ -291,6 +359,7 @@ Read only what you need:
 - [examples/300347.sz_market_implied_growth_two_stage.json](./examples/300347.sz_market_implied_growth_two_stage.json) and [examples/300347.sz_market_implied_growth_two_stage.output.json](./examples/300347.sz_market_implied_growth_two_stage.output.json) for a real 300347.SZ two-stage market-implied demo
 - [examples/300347.sz_market_implied_growth_three_stage.json](./examples/300347.sz_market_implied_growth_three_stage.json) and [examples/300347.sz_market_implied_growth_three_stage.output.json](./examples/300347.sz_market_implied_growth_three_stage.output.json) for a real 300347.SZ three-stage market-implied demo
 - [examples/cn_moutai_single_stage.json](./examples/cn_moutai_single_stage.json) for a CN provider-backed single-stage example
+- `contracts/valuation_input.schema.json` and `contracts/valuation_output.schema.json` for the canonical JSON contracts
 
 ## Quality Bar
 

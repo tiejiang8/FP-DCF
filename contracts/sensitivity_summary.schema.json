@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fp-dcf.dev/contracts/sensitivity_summary.schema.json",
+  "title": "FP-DCF Sensitivity Summary",
+  "description": "FP-DCF sensitivity summary schema. Schema version: fp-dcf.sensitivity_summary.schema.v1.",
+  "$comment": "Schema version: fp-dcf.sensitivity_summary.schema.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "metric",
+    "metric_label",
+    "base_wacc",
+    "base_terminal_growth_rate",
+    "base_metric_value",
+    "market_price",
+    "wacc_axis",
+    "terminal_growth_axis",
+    "diagnostics",
+    "warnings"
+  ],
+  "properties": {
+    "metric": {
+      "type": "string",
+      "enum": [
+        "per_share_value",
+        "equity_value",
+        "enterprise_value"
+      ]
+    },
+    "metric_label": {
+      "type": "string",
+      "minLength": 1
+    },
+    "base_wacc": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "base_terminal_growth_rate": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "base_metric_value": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "market_price": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "wacc_axis": {
+      "$ref": "#/$defs/axis"
+    },
+    "terminal_growth_axis": {
+      "$ref": "#/$defs/axis"
+    },
+    "diagnostics": {
+      "$ref": "#/$defs/stringArray"
+    },
+    "warnings": {
+      "$ref": "#/$defs/stringArray"
+    },
+    "grid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wacc_values",
+        "terminal_growth_values",
+        "matrix"
+      ],
+      "properties": {
+        "wacc_values": {
+          "$ref": "#/$defs/numberArray"
+        },
+        "terminal_growth_values": {
+          "$ref": "#/$defs/numberArray"
+        },
+        "matrix": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "axis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "min",
+        "max",
+        "points"
+      ],
+      "properties": {
+        "min": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "points": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "numberArray": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "stringArray": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}
