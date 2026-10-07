@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import warnings
 from copy import deepcopy
 from math import isfinite
-import warnings
 
 try:
     import numpy as np
@@ -97,7 +97,9 @@ def _annualize_flow(series, frequency: str):
     if s.empty:
         return s
     if freq == "TTM":
-        return s.rolling(window=4, min_periods=4).sum().dropna()
+        quarters = pd.Series(s.index.to_period("Q").asi8, index=s.index)
+        consecutive = quarters.diff().eq(1).rolling(3).sum().eq(3)
+        return s.rolling(window=4, min_periods=4).sum().where(consecutive).dropna()
     return s
 
 
@@ -163,7 +165,7 @@ def _safe_download(symbol: str, *, period: str = "2y", interval: str = "1d"):
         warnings.filterwarnings("ignore", message="Mean of empty slice", category=RuntimeWarning)
         try:
             return yf.download(symbol, period=period, interval=interval, progress=False, auto_adjust=False)
-        except Exception:
+        except Exception:  # noqa: BLE001 -- Optional provider lookup falls back to missing data.
             return pd.DataFrame()
 
 
@@ -239,8 +241,8 @@ def _extract_latest_snapshot(ticker, statement_frequency: str, market: str) -> d
         if not frame.empty:
             try:
                 frame.index = pd.to_datetime(frame.index)
-            except Exception:
-                pass
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Yahoo statement index must contain valid report dates") from exc
             frame.sort_index(inplace=True)
 
     if inc.empty and bal.empty and cfs.empty:
@@ -303,7 +305,8 @@ def _extract_latest_snapshot(ticker, statement_frequency: str, market: str) -> d
         freq,
     )
     tax_rate = (tax / pretax).where(pretax.notna() & (pretax != 0))
-    tax_rate = tax_rate.fillna(_annualize_flow(_syn(inc, ["Tax Rate For Calcs", "TaxRateForCalcs"]), freq))
+    # A reported tax rate is a ratio, not a flow to sum across quarters.
+    tax_rate = _merge_series(tax_rate, _point_in_time(_syn(inc, ["Tax Rate For Calcs", "TaxRateForCalcs"])))
     tax_rate = tax_rate.clip(lower=0.0, upper=0.6)
 
     cash = _point_in_time(
@@ -386,13 +389,13 @@ def _extract_latest_snapshot(ticker, statement_frequency: str, market: str) -> d
         shares_full = ticker.get_shares_full(start=None, end=None)
         if shares_full is not None and not shares_full.empty:
             shares_out = _coerce_float(shares_full.dropna().iloc[-1])
-    except Exception:
+    except Exception:  # noqa: BLE001 -- Optional provider lookup falls back to missing data.
         shares_out = None
     if shares_out is None:
         try:
             fast_info = getattr(ticker, "fast_info", {}) or {}
             shares_out = _coerce_float(fast_info.get("shares"))
-        except Exception:
+        except Exception:  # noqa: BLE001 -- Optional provider lookup falls back to missing data.
             shares_out = None
 
     last_price = None
@@ -400,13 +403,13 @@ def _extract_latest_snapshot(ticker, statement_frequency: str, market: str) -> d
         last_hist = ticker.history(period="1mo", interval="1d", auto_adjust=False)
         prices = _history_close(last_hist)
         last_price = _coerce_float(prices.iloc[-1]) if not prices.empty else None
-    except Exception:
+    except Exception:  # noqa: BLE001 -- Optional provider lookup falls back to missing data.
         last_price = None
     if last_price is None:
         try:
             fast_info = getattr(ticker, "fast_info", {}) or {}
             last_price = _coerce_float(fast_info.get("lastPrice") or fast_info.get("regularMarketPrice"))
-        except Exception:
+        except Exception:  # noqa: BLE001 -- Optional provider lookup falls back to missing data.
             last_price = None
 
     latest_period = None
@@ -473,7 +476,7 @@ def _extract_latest_snapshot(ticker, statement_frequency: str, market: str) -> d
     try:
         info = ticker.get_info() or {}
         currency = info.get("currency")
-    except Exception:
+    except Exception:  # noqa: BLE001 -- Optional provider lookup falls back to missing data.
         currency = None
 
     return {

@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
 import json
 import sys
 import types
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -299,7 +300,7 @@ def test_normalize_payload_marks_stale_provider_cache(tmp_path: Path):
     cache_path.write_text(
         json.dumps(
             {
-                "cache_version": 3,
+                "cache_version": normalize_module._PROVIDER_CACHE_VERSION,
                 "cache_created_at": cache_created_at,
                 "snapshot": {
                     "provider": "yahoo",
@@ -337,7 +338,7 @@ def test_normalize_payload_marks_unknown_provider_cache_without_created_at(tmp_p
     cache_path.write_text(
         json.dumps(
             {
-                "cache_version": 3,
+                "cache_version": normalize_module._PROVIDER_CACHE_VERSION,
                 "snapshot": {
                     "provider": "yahoo",
                     "normalized_symbol": "AAPL",
@@ -510,7 +511,7 @@ def test_yahoo_snapshot_uses_total_debt_for_capital_structure_weights(monkeypatc
         quarterly_financials = pd.DataFrame()
         quarterly_balance_sheet = pd.DataFrame()
         quarterly_cashflow = pd.DataFrame()
-        fast_info = {"shares": 10.0, "lastPrice": 10.0}
+        fast_info: ClassVar[dict] = {"shares": 10.0, "lastPrice": 10.0}
 
         def get_shares_full(self, start=None, end=None):
             return pd.Series([10.0], index=[report_date])

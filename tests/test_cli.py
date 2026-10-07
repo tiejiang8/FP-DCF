@@ -5,9 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from fp_dcf import cli
-from fp_dcf import MarketImpliedGrowthOutput
-from fp_dcf import SensitivityHeatmapOutput
+from fp_dcf import MarketImpliedGrowthOutput, SensitivityHeatmapOutput, cli
 
 
 def _run_cli(repo_root: Path, *args: str) -> subprocess.CompletedProcess[str]:

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 
-
 VALUATION_OUTPUT_CONTRACT_VERSION = "fp-dcf.valuation_output.v1"
 
 

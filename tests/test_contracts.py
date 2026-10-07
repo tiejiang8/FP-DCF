@@ -1,18 +1,14 @@
 from __future__ import annotations
 
-from copy import deepcopy
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
-from jsonschema import Draft202012Validator
-from jsonschema import ValidationError
-from referencing import Registry
-from referencing import Resource
+from jsonschema import Draft202012Validator, ValidationError
+from referencing import Registry, Resource
 
-from fp_dcf import run_valuation
-from fp_dcf import VALUATION_OUTPUT_CONTRACT_VERSION
-
+from fp_dcf import VALUATION_OUTPUT_CONTRACT_VERSION, run_valuation
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACTS_DIR = REPO_ROOT / "contracts"

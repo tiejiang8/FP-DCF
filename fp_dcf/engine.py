@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from datetime import date
-from math import isfinite
+from datetime import datetime, timezone
+from math import isfinite, nextafter
 
 from .market_implied_growth import (
     reject_removed_market_implied_blocks,
@@ -18,6 +18,7 @@ from .schemas import (
     ValuationSummary,
     WACCInputs,
 )
+from .validation import finite_number, validate_payload
 
 _SUPPORTED_VALUATION_MODELS = {
     "steady_state_single_stage",
@@ -142,10 +143,14 @@ def _clip_rate(value: float | None, *, low: float = 0.0, high: float = 0.95) -> 
     return min(max(value, low), high)
 
 
+def _tax_rate_or_default(value: float | None) -> float:
+    return 0.25 if value is None else value
+
+
 def _coerce_positive_int(value, *, field_name: str) -> int:
-    numeric = _coerce_float(value)
-    if numeric is None:
-        raise ValueError(f"Missing assumptions.{field_name} for three_stage valuation_model")
+    if value is None:
+        raise ValueError(f"Missing assumptions.{field_name}")
+    numeric = finite_number(value, name=f"assumptions.{field_name}")
     if not float(numeric).is_integer() or numeric <= 0:
         raise ValueError(f"assumptions.{field_name} must be a positive integer")
     return int(numeric)
@@ -218,10 +223,15 @@ def _resolve_two_stage_inputs(
         growth_rate_high = 0.10
         warnings.append("high_growth_rate_missing_defaulted_to_0.10")
 
-    years_high = _coerce_float(assumptions.get("high_growth_years"))
+    year_field = "high_growth_years"
+    years_high = assumptions.get(year_field)
     if years_high is None:
-        years_high = _coerce_float(assumptions.get("stage1_years"))
-    return growth_rate_high, int(years_high or 5)
+        year_field = "stage1_years"
+        years_high = assumptions.get(year_field)
+    if years_high is None:
+        warnings.append("high_growth_years_missing_defaulted_to_5")
+        return growth_rate_high, 5
+    return growth_rate_high, _coerce_positive_int(years_high, field_name=year_field)
 
 
 def _normalize_weights(
@@ -328,12 +338,12 @@ def _resolve_after_tax_interest_adjustment_from_values(
     warnings: list[str],
 ) -> tuple[float | None, str | None]:
     if interest_paid is not None:
-        return abs(interest_paid) * (1.0 - float(tax.effective_tax_rate or 0.25)), "interest_paid"
+        return abs(interest_paid) * (1.0 - _tax_rate_or_default(tax.effective_tax_rate)), "interest_paid"
 
     if interest_expense is not None:
         _append_once(warnings, "interest_paid_missing_used_interest_expense_proxy")
         return (
-            abs(interest_expense) * (1.0 - float(tax.effective_tax_rate or 0.25)),
+            abs(interest_expense) * (1.0 - _tax_rate_or_default(tax.effective_tax_rate)),
             "interest_expense_proxy",
         )
 
@@ -372,7 +382,7 @@ def _get_historical_series(fundamentals: dict, key: str) -> dict[str, float]:
 
 
 def _last_n_periods(series: dict[str, float], limit: int = 3) -> list[tuple[str, float]]:
-    return list(sorted(series.items()))[-limit:]
+    return sorted(series.items())[-limit:]
 
 
 def _average_period_values(periods: list[tuple[str, float]]) -> float | None:
@@ -410,7 +420,7 @@ def _build_historical_fcff_paths(
 
     ebiat_path_anchors: dict[str, float] = {}
     for period, ebit in ebit_series.items():
-        ebiat = ebit * (1.0 - float(tax.effective_tax_rate or 0.25))
+        ebiat = ebit * (1.0 - _tax_rate_or_default(tax.effective_tax_rate))
         ebiat_path_anchors[period] = (
             ebiat
             + da_series.get(period, 0.0)
@@ -584,7 +594,7 @@ def _compute_ebiat_path_anchor(
     da = _coerce_float(fundamentals.get("da")) or 0.0
     capex = _coerce_float(fundamentals.get("capex")) or 0.0
     delta_nwc, delta_source = _resolve_delta_nwc(fundamentals, warnings)
-    ebiat = ebit * (1.0 - float(tax.effective_tax_rate or 0.25))
+    ebiat = ebit * (1.0 - _tax_rate_or_default(tax.effective_tax_rate))
     return ebiat + da - capex - delta_nwc, delta_source
 
 
@@ -761,7 +771,7 @@ def _compute_wacc(
     cost_of_equity = rf + beta * erp
     wacc = (
         equity_weight * cost_of_equity
-        + debt_weight * rd * (1.0 - float(tax.marginal_tax_rate or 0.25))
+        + debt_weight * rd * (1.0 - _tax_rate_or_default(tax.marginal_tax_rate))
     )
 
     return (
@@ -978,7 +988,7 @@ def _resolve_market_implied_solver(valuation_model: str, solver: str) -> str:
     if requested_solver not in {"auto", "closed_form", "bisection"}:
         raise ValueError("market_implied_growth.solver must be one of {auto, closed_form, bisection}")
     if valuation_model == "steady_state_single_stage":
-        return "closed_form"
+        return "bisection" if requested_solver == "bisection" else "closed_form"
     if requested_solver == "closed_form":
         raise ValueError(
             "market_implied_growth solver closed_form is only supported for steady_state_single_stage"
@@ -1021,11 +1031,15 @@ def _resolve_market_implied_target(
 
     target_metric = "enterprise_value"
     target_value = enterprise_value_market
-    if market_price is not None:
+    if (
+        market_price is not None
+        and market_inputs.enterprise_value_market_source != "market_inputs.enterprise_value_market"
+    ):
         target_metric = "per_share_value"
         target_value = market_price
     elif (
-        enterprise_value_market is not None
+        market_price is None
+        and enterprise_value_market is not None
         and resolved_shares_out is not None
         and resolved_shares_out > 0
         and resolved_net_debt is not None
@@ -1147,17 +1161,13 @@ def _solve_market_implied_growth_single_stage(
             "reason": "invalid_market_inputs",
         }
 
-    denominator = enterprise_value_market + fcff_anchor
-    if denominator == 0:
-        return {
-            "success": False,
-            "solved_value": None,
-            "iterations": None,
-            "residual": None,
-            "reason": "invalid_market_inputs",
-        }
-
-    solved_value = (enterprise_value_market * wacc - fcff_anchor) / denominator
+    # Scale the closed form to avoid overflowing EV + FCFF for finite inputs.
+    if enterprise_value_market >= fcff_anchor:
+        ratio = fcff_anchor / enterprise_value_market
+        solved_value = (wacc - ratio) / (1 + ratio)
+    else:
+        ratio = enterprise_value_market / fcff_anchor
+        solved_value = (ratio * wacc - 1) / (ratio + 1)
     return {
         "success": True,
         "solved_value": solved_value,
@@ -1367,11 +1377,35 @@ def _build_market_implied_growth_summary(
 
     result: dict
     if valuation_model == "steady_state_single_stage":
-        result = _solve_market_implied_growth_single_stage(
-            fcff_anchor=fcff_anchor,
-            wacc=wacc,
-            enterprise_value_market=market_enterprise_value,
-        )
+        if solver_used == "closed_form":
+            result = _solve_market_implied_growth_single_stage(
+                fcff_anchor=fcff_anchor,
+                wacc=wacc,
+                enterprise_value_market=market_enterprise_value,
+            )
+            solved = result.get("solved_value")
+            if result["success"]:
+                if not (request.lower_bound <= solved <= request.upper_bound and -1 < solved < wacc):
+                    result.update(success=False, solved_value=None, reason="unbracketed_bounds", residual=None)
+                else:
+                    result["residual"] = abs(fcff_anchor * (1 + solved) / (wacc - solved) - market_enterprise_value)
+        else:
+            # Evaluate the Gordon formula directly: clamping candidate growth
+            # would make the objective flat and could report a spurious root.
+            upper = min(request.upper_bound, nextafter(wacc, float("-inf")))
+            if fcff_anchor <= 0 or market_enterprise_value is None or market_enterprise_value <= 0:
+                result = {"success": False, "reason": "invalid_market_inputs"}
+            elif request.lower_bound >= upper:
+                result = {"success": False, "reason": "unbracketed_bounds"}
+            else:
+                result = _bisect_market_implied_growth(
+                    evaluate_metric=lambda growth: fcff_anchor * (1 + growth) / (wacc - growth),
+                    target_value=market_enterprise_value,
+                    lower_bound=request.lower_bound,
+                    upper_bound=upper,
+                    tolerance=request.tolerance,
+                    max_iterations=request.max_iterations,
+                )
     elif valuation_model == "two_stage":
         if context is None:
             raise ValueError("market_implied_growth requires resolved valuation inputs")
@@ -1438,8 +1472,7 @@ def _build_market_implied_growth_summary(
 
 
 def run_valuation(payload: dict) -> ValuationOutput:
-    if not isinstance(payload, dict):
-        raise TypeError("payload must be a dict")
+    validate_payload(payload)
     reject_removed_market_implied_blocks(payload)
 
     fundamentals = payload.get("fundamentals") or {}
@@ -1454,20 +1487,32 @@ def run_valuation(payload: dict) -> ValuationOutput:
 
     tax = _resolve_tax_inputs(payload, warnings, diagnostics)
     fcff = _compute_fcff_anchor(fundamentals, assumptions, tax, warnings, diagnostics)
-    if fcff.anchor is None:
-        raise ValueError("Unable to compute FCFF anchor")
+    if fcff.anchor is None or not isfinite(fcff.anchor):
+        raise ValueError("Unable to compute a finite FCFF anchor")
     if fcff.anchor <= 0:
         warnings.append("fcff_anchor_non_positive")
     if fcff.selected_path:
         diagnostics.append(f"fcff_path_selected:{fcff.selected_path}")
 
     wacc_inputs, capital_structure = _compute_wacc(payload, tax, warnings)
-    if wacc_inputs.wacc is None or wacc_inputs.wacc <= 0:
+    if wacc_inputs.wacc is None or not isfinite(wacc_inputs.wacc) or wacc_inputs.wacc <= 0:
         raise ValueError("Unable to compute a positive WACC")
 
     fundamentals_net_debt = _coerce_float(fundamentals.get("net_debt"))
     net_debt = fundamentals_net_debt or 0.0
+    if fundamentals_net_debt is None:
+        _append_once(warnings, "net_debt_missing_assumed_zero")
+        _mark_degraded(degradation_reasons, "degraded_due_to_assumed_zero_net_debt")
     shares_out = _coerce_float(fundamentals.get("shares_out"))
+    market_inputs = resolve_market_inputs(payload)
+    if (
+        market_inputs.enterprise_value_market_source == "market_inputs.enterprise_value_market"
+        and market_inputs.equity_value_market is not None
+        and market_inputs.net_debt is not None
+    ):
+        derived_ev = market_inputs.equity_value_market + market_inputs.net_debt
+        if abs(market_inputs.enterprise_value_market - derived_ev) > 1e-9 * max(1.0, abs(derived_ev)):
+            _append_once(warnings, "market_inputs_explicit_ev_overrides_inconsistent_price")
     market_implied_context: dict | None = None
 
     if effective_valuation_model == "steady_state_single_stage":
@@ -1591,6 +1636,10 @@ def run_valuation(payload: dict) -> ValuationOutput:
         }
         diagnostics.append("valuation_model_three_stage")
 
+    for field, value in valuation.to_dict().items():
+        if isinstance(value, float) and not isfinite(value):
+            raise ValueError(f"valuation.{field} must be finite; check input scale and growth assumptions")
+
     if capital_structure.source == "default":
         _append_once(warnings, "capital_structure_weights_defaulted_to_0.7_0.3")
         _mark_degraded(
@@ -1645,7 +1694,7 @@ def run_valuation(payload: dict) -> ValuationOutput:
         ticker=str(payload.get("ticker") or "UNKNOWN"),
         market=str(payload.get("market") or "UNKNOWN"),
         currency=payload.get("currency"),
-        as_of_date=str(payload.get("as_of_date") or date.today().isoformat()),
+        as_of_date=str(payload.get("as_of_date") or datetime.now(timezone.utc).date().isoformat()),
         valuation_model=effective_valuation_model,
         requested_valuation_model=requested_valuation_model,
         effective_valuation_model=effective_valuation_model,

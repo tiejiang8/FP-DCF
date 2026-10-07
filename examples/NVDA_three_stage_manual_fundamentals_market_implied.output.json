@@ -74,17 +74,17 @@
   "sensitivity": {
     "metric": "per_share_value",
     "metric_label": "Per Share Value",
-    "base_wacc": 0.106674,
+    "base_wacc": 0.1066735,
     "base_terminal_growth_rate": 0.03,
     "base_metric_value": 207.70385889853824,
     "market_price": null,
     "wacc_axis": {
-      "min": 0.086674,
-      "max": 0.126674,
+      "min": 0.0866735,
+      "max": 0.1266735,
       "points": 5
     },
     "terminal_growth_axis": {
-      "min": 0.02,
+      "min": 0.019999999999999997,
       "max": 0.04,
       "points": 5
     },

@@ -74,6 +74,8 @@ Capital-structure policy:
 
 The debt tax shield should use the marginal tax assumption, not the operating tax estimate used in `FCFF`.
 
+An explicit zero tax rate is valid: it removes the tax deduction from operating profit and the debt tax shield. Defaults apply only to missing rates. Missing net debt is assumed to be zero with a warning and degradation flag.
+
 ## Valuation Models
 
 ### Steady-State Single-Stage DCF
@@ -96,6 +98,32 @@ Policy:
 - explicit high-growth stage
 - stable terminal stage
 - `g_stable < WACC`
+
+### Three-Stage DCF
+
+- stage 1 compounds FCFF at `stage1_growth_rate` for `stage1_years`
+- stage 2 linearly fades growth to `stage2_end_growth_rate` over `stage2_years`
+- the terminal FCFF grows one additional period at the effective terminal growth rate
+- discount both explicit stages and the terminal value at the same WACC
+- explicit stage lengths must be positive integers
+
+### Sensitivity and Market-Implied Growth
+
+Sensitivity cells use the same valuation formulas and two-stage alias precedence as the main engine, including the complete three-stage forecast. The default grid retains the exact base WACC and effective (possibly clamped) terminal growth; cells with growth greater than or equal to WACC are invalid. Total enterprise/equity values are not compared with a per-share market price.
+
+For two-stage inputs, legacy `high_growth_rate`/`high_growth_years` take precedence over `stage1_growth_rate`/`stage1_years` when supplied. Zero growth is valid; a zero stage length is not.
+
+Single-stage implied growth supports closed-form (the `auto` default) and explicit bisection. Both respect configured bounds; bisection restricts the Gordon objective to growth below WACC without clamping candidate growth. Multi-stage implied growth solves stage-1 growth using bisection. `tolerance` is an absolute convergence threshold for the target residual or growth interval width; consult the reported residual when assessing economic precision. Bounds must be finite and satisfy `-1 < lower_bound < upper_bound`; iteration limits must be positive integers.
+
+An explicitly supplied market enterprise value takes precedence over price-derived EV for every model. Inconsistent EV and price inputs emit a warning. Missing shares or net debt do not block an EV-only target.
+
+### Provider Data and Cache
+
+TTM flow aggregates require four consecutive quarters. CN cumulative statement values are converted to quarterly flows only when the previous cumulative period is available; missing periods are not treated as zero. Reported tax-rate ratios are never summed as quarterly cash flows.
+
+Cache freshness measures time since fetch, not the age of the underlying financial report. Price-sensitive snapshots default to a 24-hour threshold; statement-only snapshots default to 168 hours. Positive finite `normalization.max_cache_age_hours` overrides the threshold. Stale data remains cached and produces warnings/degradation; `--refresh-provider` explicitly fetches again. Missing or future cache timestamps have unknown freshness. Cache format v4 invalidates earlier normalization results and uses unique temporary files for concurrent writes.
+
+The engine does not yet construct a separate NOPAT/ROIC/reinvestment forecast. Such a forecast must be prepared externally and supplied as a manual FCFF anchor.
 
 ## Reliability Flags
 

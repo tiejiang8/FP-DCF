@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import io
+import logging
 from contextlib import contextmanager, redirect_stdout
 from copy import deepcopy
-from datetime import date, timedelta
-import io
+from datetime import datetime, timedelta
 from math import isfinite
+from zoneinfo import ZoneInfo
 
 try:
     import akshare as ak
@@ -125,14 +127,14 @@ def _convert_cumulative_to_quarterly(series):
         value = float(raw_value)
         if month == 3:
             standalone = value
-        elif month == 6:
-            standalone = value - cumulative_by_year.get((year, 3), 0.0)
-        elif month == 9:
-            standalone = value - cumulative_by_year.get((year, 6), 0.0)
-        elif month == 12:
-            standalone = value - cumulative_by_year.get((year, 9), 0.0)
+        elif month in {6, 9, 12}:
+            previous = cumulative_by_year.get((year, month - 3))
+            cumulative_by_year[(year, month)] = value
+            if previous is None:
+                continue
+            standalone = value - previous
         else:
-            standalone = value
+            continue
         cumulative_by_year[(year, month)] = value
         out[idx] = standalone
 
@@ -150,7 +152,9 @@ def _annualize_flow(series, frequency: str):
 
     quarterly = _convert_cumulative_to_quarterly(s)
     if freq == "TTM":
-        return quarterly.rolling(window=4, min_periods=4).sum().dropna()
+        quarters = pd.Series(quarterly.index.to_period("Q").asi8, index=quarterly.index)
+        consecutive = quarters.diff().eq(1).rolling(3).sum().eq(3)
+        return quarterly.rolling(window=4, min_periods=4).sum().where(consecutive).dropna()
     return quarterly
 
 
@@ -264,8 +268,8 @@ def _baostock_session():
         with redirect_stdout(io.StringIO()):
             try:
                 bs.logout()
-            except Exception:
-                pass
+            except Exception:  # noqa: BLE001 -- Cleanup must not mask the original provider failure.
+                logging.getLogger(__name__).warning("BaoStock logout failed")
 
 
 def _resultset_to_df(resultset):
@@ -308,7 +312,7 @@ def _fetch_baostock_history(
 
 def _compute_beta(symbol: str, benchmark: str) -> float | None:
     _require_deps()
-    end_date = date.today()
+    end_date = datetime.now(ZoneInfo("Asia/Shanghai")).date()
     start_date = end_date - timedelta(days=730)
 
     asset_hist = _fetch_baostock_history(
@@ -347,7 +351,7 @@ def _compute_beta(symbol: str, benchmark: str) -> float | None:
 
 def _latest_close(symbol: str) -> float | None:
     _require_deps()
-    end_date = date.today()
+    end_date = datetime.now(ZoneInfo("Asia/Shanghai")).date()
     start_date = end_date - timedelta(days=40)
     frame = _fetch_baostock_history(
         symbol,
@@ -709,7 +713,7 @@ def fetch_akshare_baostock_snapshot(
     if hasattr(ak, "stock_individual_info_em"):
         try:
             stock_info = ak.stock_individual_info_em(symbol=symbols["ak_info"])
-        except Exception:
+        except Exception:  # noqa: BLE001 -- Optional provider lookup falls back to missing data.
             stock_info = pd.DataFrame()
     with _baostock_session():
         normalized = _extract_latest_snapshot(

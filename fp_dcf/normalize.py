@@ -1,14 +1,16 @@
 from __future__ import annotations
 
-from copy import deepcopy
-from datetime import datetime, timezone
 import hashlib
 import json
 import os
+from copy import deepcopy
+from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
+from .validation import finite_number, validate_payload
 
-_PROVIDER_CACHE_VERSION = 3
+_PROVIDER_CACHE_VERSION = 4
 _PRICE_SENSITIVE_MAX_CACHE_AGE_HOURS = 24.0
 _STATEMENT_MAX_CACHE_AGE_HOURS = 168.0
 
@@ -16,7 +18,11 @@ _STATEMENT_MAX_CACHE_AGE_HOURS = 168.0
 def _has_core_inputs(payload: dict) -> bool:
     fundamentals = payload.get("fundamentals") or {}
     assumptions = payload.get("assumptions") or {}
-    has_anchor = ("fcff_anchor" in fundamentals) or ("ebit" in fundamentals)
+    has_anchor = any(fundamentals.get(key) not in (None, "") for key in ("fcff_anchor", "ebit"))
+    has_cfo = (
+        fundamentals.get("ocf") not in (None, "")
+        and any(fundamentals.get(key) not in (None, "") for key in ("interest_paid", "interest_expense"))
+    )
     has_wacc_inputs = any(
         key in assumptions
         for key in (
@@ -26,7 +32,7 @@ def _has_core_inputs(payload: dict) -> bool:
             "pre_tax_cost_of_debt",
         )
     )
-    return bool(has_anchor and has_wacc_inputs)
+    return bool((has_anchor or has_cfo) and has_wacc_inputs)
 
 
 def _normalize_bool(value, *, default: bool) -> bool:
@@ -114,6 +120,8 @@ def _load_provider_cache(cache_path: Path) -> dict | None:
         return None
     if not isinstance(payload, dict):
         return None
+    if payload.get("cache_version") != _PROVIDER_CACHE_VERSION:
+        return None
     snapshot = payload.get("snapshot")
     if not isinstance(snapshot, dict):
         return None
@@ -136,10 +144,17 @@ def _write_provider_snapshot(cache_path: Path, snapshot: dict) -> str:
         "cache_created_at": cache_created_at,
         "snapshot": snapshot,
     }
-    text = json.dumps(envelope, sort_keys=True, ensure_ascii=False)
-    tmp_path = cache_path.with_suffix(f"{cache_path.suffix}.tmp")
-    tmp_path.write_text(text + "\n", encoding="utf-8")
-    tmp_path.replace(cache_path)
+    text = json.dumps(envelope, sort_keys=True, ensure_ascii=False, allow_nan=False)
+    tmp_path = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=cache_path.parent,
+                                prefix=cache_path.name + ".", suffix=".tmp", delete=False) as temporary:
+            tmp_path = Path(temporary.name)
+            temporary.write(text + "\n")
+        tmp_path.replace(cache_path)
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
     return cache_created_at
 
 
@@ -162,11 +177,10 @@ def _freshness_max_cache_age_hours(payload: dict, snapshot: dict) -> float:
     raw_override = normalization.get("max_cache_age_hours")
     if raw_override is None:
         raw_override = normalization.get("freshness_max_cache_age_hours")
-    try:
-        override = float(raw_override)
-    except (TypeError, ValueError):
-        override = None
-    if override is not None and override > 0:
+    if raw_override is not None:
+        override = finite_number(raw_override, name="normalization.max_cache_age_hours")
+        if override <= 0:
+            raise ValueError("normalization.max_cache_age_hours must be positive")
         return override
 
     fundamentals = snapshot.get("fundamentals") or {}
@@ -216,7 +230,16 @@ def _provider_data_freshness(
             "requires_refresh": True,
         }
 
-    age_hours = max((now - parsed_created_at).total_seconds() / 3600.0, 0.0)
+    age_hours = (now - parsed_created_at).total_seconds() / 3600.0
+    if age_hours < 0:
+        return {
+            "provider": provider_name,
+            "snapshot_as_of": _snapshot_as_of(snapshot, cache_created_at),
+            "cache_created_at": _to_utc_iso(parsed_created_at),
+            "cache_age_hours": None,
+            "freshness_class": "unknown",
+            "requires_refresh": True,
+        }
     freshness_class = "fresh"
     if max_cache_age_hours is not None and age_hours > max_cache_age_hours:
         freshness_class = "stale"
@@ -363,10 +386,12 @@ def normalize_payload(
     cache_dir: str | os.PathLike[str] | None = None,
     force_refresh: bool | None = None,
 ) -> dict:
-    if not isinstance(payload, dict):
-        raise TypeError("payload must be a dict")
+    validate_payload(payload)
 
     out = deepcopy(payload)
+    for block in ("fundamentals", "assumptions"):
+        if block in out and out[block] is None:
+            out[block] = {}
     normalization = out.get("normalization") or {}
     if not isinstance(normalization, dict):
         normalization = {}

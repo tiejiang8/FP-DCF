@@ -3,8 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fp_dcf import SensitivityHeatmapOutput
-from fp_dcf import sensitivity_cli
+from fp_dcf import SensitivityHeatmapOutput, sensitivity_cli
 
 
 def test_sensitivity_cli_writes_json_and_renders_chart(tmp_path: Path, monkeypatch):

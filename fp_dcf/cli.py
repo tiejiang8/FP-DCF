@@ -6,10 +6,14 @@ import sys
 from pathlib import Path
 
 from .engine import run_valuation
-from .market_implied_growth import reject_removed_market_implied_blocks, resolve_market_inputs
+from .market_implied_growth import (
+    reject_removed_market_implied_blocks,
+    resolve_market_inputs,
+)
 from .normalize import normalize_payload
 from .plotting import render_wacc_terminal_growth_heatmap
 from .sensitivity import build_wacc_terminal_growth_sensitivity
+from .validation import finite_number, validate_payload
 
 
 def _load_payload(input_path: str) -> dict:
@@ -17,9 +21,13 @@ def _load_payload(input_path: str) -> dict:
         raw = sys.stdin.read()
     else:
         raw = Path(input_path).read_text(encoding="utf-8")
-    payload = json.loads(raw)
+    def reject_nonfinite(value):
+        raise ValueError(f"Input JSON contains a non-finite number: {value}")
+
+    payload = json.loads(raw, parse_constant=reject_nonfinite)
     if not isinstance(payload, dict):
-        raise ValueError("Input JSON must decode to an object")
+        raise TypeError("Input JSON must decode to an object")
+    validate_payload(payload)
     return payload
 
 
@@ -116,6 +124,15 @@ def _resolve_sensitivity_request(payload: dict, args: argparse.Namespace) -> dic
     if not enabled:
         return None
 
+    def config_integer(name, default):
+        value = config.get(name)
+        if value is None:
+            return default
+        numeric = finite_number(value, name=f"sensitivity.{name}")
+        if not numeric.is_integer():
+            raise ValueError(f"sensitivity.{name} must be an integer")
+        return int(numeric)
+
     return {
         "metric": args.sensitivity_metric or config.get("metric"),
         "detail": _truthy(config.get("detail")) or _truthy(config.get("include_grid")),
@@ -123,16 +140,16 @@ def _resolve_sensitivity_request(payload: dict, args: argparse.Namespace) -> dic
         "title": args.sensitivity_title or config.get("title"),
         "wacc_range_bps": args.sensitivity_wacc_range_bps
         if args.sensitivity_wacc_range_bps is not None
-        else int(config.get("wacc_range_bps") or 200),
+        else config_integer("wacc_range_bps", 200),
         "wacc_step_bps": args.sensitivity_wacc_step_bps
         if args.sensitivity_wacc_step_bps is not None
-        else int(config.get("wacc_step_bps") or 100),
+        else config_integer("wacc_step_bps", 100),
         "growth_range_bps": args.sensitivity_growth_range_bps
         if args.sensitivity_growth_range_bps is not None
-        else int(config.get("growth_range_bps") or 100),
+        else config_integer("growth_range_bps", 100),
         "growth_step_bps": args.sensitivity_growth_step_bps
         if args.sensitivity_growth_step_bps is not None
-        else int(config.get("growth_step_bps") or 50),
+        else config_integer("growth_step_bps", 50),
     }
 
 
@@ -294,12 +311,14 @@ def main(argv: list[str] | None = None) -> int:
                 artifacts["sensitivity_heatmap_svg_path"] = str(rendered_svg_path)
                 result["artifacts"] = artifacts
 
-        text = json.dumps(result, indent=2 if args.pretty else None, ensure_ascii=False)
+        text = json.dumps(result, indent=2 if args.pretty else None, ensure_ascii=False, allow_nan=False)
         if args.output == "-":
             sys.stdout.write(text + ("\n" if not text.endswith("\n") else ""))
         else:
-            Path(args.output).write_text(text + "\n", encoding="utf-8")
-    except Exception as exc:  # pragma: no cover - exercised via CLI smoke test
+            output_path = Path(args.output).expanduser()
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(text + "\n", encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001 -- CLI boundary reports provider/IO failures consistently.
         return _emit_error(exc)
 
     return 0

@@ -264,8 +264,8 @@ If all paths fail, flag the result as degraded rather than pretending the estima
 ### FCFF Policy
 
 - Prefer a normalized steady-state `FCFF` anchor for single-stage valuation.
-- Prefer `NOPAT + ROIC + reinvestment` when the driver data is usable.
-- Fall back to normalized historical `FCFF` only when the operating-driver path is incomplete.
+- The engine implements manual FCFF anchors, EBIAT/CFO paths, and historical normalization modes.
+- A separate `NOPAT + ROIC + reinvestment` driver forecast is not implemented. Calculate such an anchor externally and supply `fundamentals.fcff_anchor`; do not claim the engine inferred it.
 - Do not discount historical realized `FCFF` as if it were a forward forecast.
 
 ### WACC Policy

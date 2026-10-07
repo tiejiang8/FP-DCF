@@ -222,6 +222,7 @@ schema 兼容不等于业务语义兼容。一个 payload 即使通过 schema，
 * `degraded_due_to_assumed_zero_delta_nwc`
 * `degraded_due_to_ebiat_only_fcff_anchor`
 * `degraded_due_to_missing_shares_out`
+* `degraded_due_to_assumed_zero_net_debt`
 * `degraded_due_to_provider_data_stale`
 * `degraded_due_to_provider_data_freshness_unknown`
 * `degraded_due_to_provider_data_missing`
@@ -318,8 +319,8 @@ AAPL / NVDA 市场隐含输入样例。上面的首图使用的是 `manual_funda
 
 * 不把历史 `FCFF` 直接当未来显式预测期
 * 优先使用规范化 steady-state anchor
-* 当驱动项充分时，优先走 `NOPAT + ROIC + reinvestment`
-* 当经营驱动路径不完整时，再回退到规范化历史 `FCFF`
+* 使用手工 FCFF anchor、已实现的 EBIAT/CFO 路径及历史规范化模式
+* 尚未实现独立的 `NOPAT + ROIC + reinvestment` 驱动预测；需要该方法时，在外部计算 anchor 并通过 `fundamentals.fcff_anchor` 提供
 * `assumptions.fcff_anchor_mode` 默认是 `latest`，同时支持 `manual`、`three_period_average`、`reconciled_average`
 * provider-backed normalization 只暴露这些模式所需的最少量历史序列，并使用 `date:value` 字典表示
 
@@ -920,7 +921,7 @@ FP_DCF_RUN_YAHOO_TESTS=1 pytest -q tests/test_yahoo_integration.py
 
 * Yahoo-backed normalization 仍依赖 provider 字段质量与可用性
 * `akshare_baostock` 目前只覆盖 `market=CN`，不会替代 US/HK ticker 的 Yahoo 路径
-* 缓存目前还没有 TTL 或 staleness policy
+* 缓存已支持时效分类：含价格信息的快照默认 24 小时，纯报表快照默认 168 小时，可通过 `normalization.max_cache_age_hours` 调整。过期快照仍可使用，但会附带警告和降级标记；需用 `--refresh-provider` 显式刷新。
 * 金融行业公司尚未有单独估值路径
 * live normalization provider 现在包括 Yahoo，以及面向 CN 的 `akshare_baostock` fallback 路径
 

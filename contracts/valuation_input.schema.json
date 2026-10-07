@@ -87,19 +87,31 @@
           "$ref": "#/$defs/nullableNumber"
         },
         "high_growth_years": {
-          "$ref": "#/$defs/nullableInteger"
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
         },
         "stage1_growth_rate": {
           "$ref": "#/$defs/nullableNumber"
         },
         "stage1_years": {
-          "$ref": "#/$defs/nullableInteger"
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
         },
         "stage2_end_growth_rate": {
           "$ref": "#/$defs/nullableNumber"
         },
         "stage2_years": {
-          "$ref": "#/$defs/nullableInteger"
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
         },
         "stage2_decay_mode": {
           "type": "string"
@@ -169,19 +181,36 @@
           "type": "boolean"
         },
         "lower_bound": {
-          "$ref": "#/$defs/nullableNumber"
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": -1
         },
         "upper_bound": {
           "$ref": "#/$defs/nullableNumber"
         },
         "solver": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "auto",
+            "closed_form",
+            "bisection"
+          ]
         },
         "tolerance": {
-          "$ref": "#/$defs/nullableNumber"
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
         },
         "max_iterations": {
-          "$ref": "#/$defs/nullableInteger"
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
         }
       }
     },
@@ -208,16 +237,32 @@
           "type": "string"
         },
         "wacc_range_bps": {
-          "$ref": "#/$defs/nullableInteger"
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
         },
         "wacc_step_bps": {
-          "$ref": "#/$defs/nullableInteger"
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
         },
         "growth_range_bps": {
-          "$ref": "#/$defs/nullableInteger"
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
         },
         "growth_step_bps": {
-          "$ref": "#/$defs/nullableInteger"
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
         }
       }
     },
@@ -242,7 +287,11 @@
           "type": "string"
         },
         "max_cache_age_hours": {
-          "$ref": "#/$defs/nullableNumber"
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
         }
       }
     }

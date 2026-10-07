@@ -19,8 +19,8 @@ except ImportError:  # pragma: no cover - exercised when viz deps are missing
 def _require_matplotlib() -> None:
     if plt is None or LinearSegmentedColormap is None or Rectangle is None:
         raise RuntimeError(
-            "Heatmap rendering requires matplotlib. Install the optional viz dependencies first, "
-            "for example with `python3 -m pip install .[viz]`."
+            "Heatmap rendering requires matplotlib. Install the project dependencies "
+            "with `python3 -m pip install .`."
         )
 
 
@@ -68,7 +68,7 @@ def _format_metric(
         prefix = f"{currency} " if currency else ""
         main_text = f"{prefix}{value / scale:,.1f}{suffix}"
 
-    if market_price and market_price > 0:
+    if metric == "per_share_value" and market_price and market_price > 0:
         upside = (value / market_price) - 1.0
         sign = "+" if upside > 0 else ""
         return f"{main_text}\n({sign}{upside:.1%})"
@@ -83,7 +83,7 @@ def render_wacc_terminal_growth_heatmap(
     title: str | None = None,
 ) -> Path:
     _require_matplotlib()
-    path = Path(output_path)
+    path = Path(output_path).expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
 
     display_rows = list(reversed(heatmap.matrix))
@@ -91,8 +91,7 @@ def render_wacc_terminal_growth_heatmap(
     data = np.array([[np.nan if value is None else value for value in row] for row in display_rows], dtype=float)
     masked = np.ma.masked_invalid(data)
 
-    cmap = plt.get_cmap("Spectral_r")
-    cmap.set_bad(color="#F4F4F9")
+    cmap = plt.get_cmap("Spectral_r").with_extremes(bad="#F4F4F9")
 
     cell_size = 1.2
     fig_width = max(8.0, cell_size * len(heatmap.terminal_growth_values) + 3.5)
@@ -163,7 +162,7 @@ def render_wacc_terminal_growth_heatmap(
     colorbar.ax.set_ylabel(heatmap.metric_label, rotation=270, labelpad=20, fontsize=10)
 
     note = "Base case (Current assumptions) is outlined in dark charcoal."
-    if heatmap.market_price:
+    if heatmap.metric == "per_share_value" and heatmap.market_price:
         note += f"\nParentheses show upside/downside vs market price ({heatmap.currency} {heatmap.market_price:,.2f})."
     note += "\nGrey cells indicate Terminal Growth >= WACC (Invalid models)."
     fig.text(

@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -53,7 +54,7 @@ def test_fetch_yahoo_snapshot_exposes_ocf_and_interest_paid(monkeypatch):
         quarterly_financials = pd.DataFrame()
         quarterly_balance_sheet = pd.DataFrame()
         quarterly_cashflow = pd.DataFrame()
-        fast_info = {"shares": 10.0, "lastPrice": 25.0}
+        fast_info: ClassVar[dict] = {"shares": 10.0, "lastPrice": 25.0}
 
         def get_shares_full(self, start=None, end=None):
             return pd.Series([10.0], index=[report_date])

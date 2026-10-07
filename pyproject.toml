@@ -43,3 +43,7 @@ testpaths = ["tests"]
 markers = [
   "integration: live network-backed integration tests",
 ]
+
+[tool.ruff.lint]
+# Keep basic correctness checks enabled across Ruff default-rule changes.
+extend-select = ["E4", "E7", "E9", "F"]

@@ -221,6 +221,7 @@ Current degradation reason keys are:
 * `degraded_due_to_assumed_zero_delta_nwc`
 * `degraded_due_to_ebiat_only_fcff_anchor`
 * `degraded_due_to_missing_shares_out`
+* `degraded_due_to_assumed_zero_net_debt`
 * `degraded_due_to_provider_data_stale`
 * `degraded_due_to_provider_data_freshness_unknown`
 * `degraded_due_to_provider_data_missing`
@@ -317,8 +318,8 @@ For steady-state single-stage DCF:
 
 * do not treat historical `FCFF` as future explicit forecast periods
 * prefer a normalized steady-state anchor
-* prefer `NOPAT + ROIC + reinvestment` when the required drivers are available
-* fall back to normalized historical `FCFF` only when the operating-driver path is incomplete
+* use a manual FCFF anchor or the implemented EBIAT/CFO paths and historical normalization modes
+* a separate `NOPAT + ROIC + reinvestment` driver-based forecast is not implemented; compute that anchor externally and supply `fundamentals.fcff_anchor` if needed
 * `assumptions.fcff_anchor_mode` defaults to `latest` and also supports `manual`, `three_period_average`, and `reconciled_average`
 * provider-backed normalization exposes only the minimal historical series needed for those modes, using `date:value` dictionaries
 
@@ -920,7 +921,7 @@ FP_DCF_RUN_YAHOO_TESTS=1 pytest -q tests/test_yahoo_integration.py
 
 * Yahoo-backed normalization depends on provider field quality and availability.
 * The `akshare_baostock` path currently targets `market=CN` and does not replace Yahoo for US/HK tickers.
-* The provider cache does not yet support TTL or staleness policies.
+* The provider cache classifies freshness (24 hours for price-sensitive snapshots, 168 hours for statement-only snapshots, configurable via `normalization.max_cache_age_hours`). Stale snapshots remain available with warnings and degradation flags; refresh explicitly with `--refresh-provider`.
 * Financial-sector companies are not yet handled by a dedicated valuation path.
 * Live normalization providers now include Yahoo plus a CN-specific `akshare_baostock` fallback path.
 

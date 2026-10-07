@@ -3,9 +3,15 @@ from __future__ import annotations
 from copy import deepcopy
 from math import isfinite
 
-from .engine import run_valuation
+from .engine import (
+    _resolve_rate_input,
+    _resolve_two_stage_inputs,
+    _steady_state_valuation,
+    _three_stage_valuation,
+    _two_stage_valuation,
+    run_valuation,
+)
 from .schemas import SensitivityHeatmapOutput, ValuationSummary
-
 
 _METRIC_LABELS = {
     "per_share_value": "Per Share Value",
@@ -24,99 +30,49 @@ def _coerce_float(value) -> float | None:
     return out if isfinite(out) else None
 
 
-def _clip_rate(value: float | None, *, low: float, high: float) -> float | None:
-    if value is None:
-        return None
-    return min(max(value, low), high)
-
-
-def _grid_around(center: float, *, range_bps: int, step_bps: int, floor: float, ceiling: float) -> list[float]:
+def _grid_around(
+    center: float, *, range_bps: int, step_bps: int, floor: float, ceiling: float
+) -> list[float]:
+    for name, value in (("range_bps", range_bps), ("step_bps", step_bps)):
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise TypeError(f"{name} must be an integer")
     if step_bps <= 0:
         raise ValueError("step_bps must be positive")
     if range_bps < 0:
         raise ValueError("range_bps must be non-negative")
 
-    values: list[float] = []
+    values = {center}
     for offset_bps in range(-range_bps, range_bps + 1, step_bps):
         value = center + (offset_bps / 10000.0)
         if floor <= value <= ceiling:
-            values.append(round(value, 6))
+            values.add(value)
 
-    values.sort()
-    return values
+    return sorted(values)
+
+
+def _explicit_axis(values: list[float], *, name: str, minimum: float) -> list[float]:
+    if not values:
+        raise ValueError(f"{name} must not be empty")
+    axis = []
+    for value in values:
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"{name} must contain finite numbers greater than {minimum}"
+            ) from exc
+        if isinstance(value, bool) or not isfinite(numeric) or numeric <= minimum:
+            raise ValueError(
+                f"{name} must contain finite numbers greater than {minimum}"
+            )
+        axis.append(numeric)
+    return sorted(set(axis))
 
 
 def _metric_value(summary: ValuationSummary, metric: str) -> float | None:
     if metric not in _METRIC_LABELS:
         raise ValueError(f"Unsupported sensitivity metric: {metric}")
     return _coerce_float(getattr(summary, metric, None))
-
-
-def _steady_state_value(
-    *,
-    fcff_anchor: float,
-    wacc: float,
-    terminal_growth_rate: float,
-    net_debt: float,
-    shares_out: float | None,
-) -> ValuationSummary | None:
-    if terminal_growth_rate >= wacc:
-        return None
-
-    fcff_1 = fcff_anchor * (1.0 + terminal_growth_rate)
-    enterprise_value = fcff_1 / (wacc - terminal_growth_rate)
-    equity_value = enterprise_value - net_debt
-    per_share = equity_value / shares_out if shares_out and shares_out > 0 else None
-    return ValuationSummary(
-        enterprise_value=enterprise_value,
-        equity_value=equity_value,
-        per_share_value=per_share,
-        terminal_growth_rate=terminal_growth_rate,
-        terminal_growth_rate_effective=terminal_growth_rate,
-        present_value_stage1=0.0,
-        present_value_terminal=enterprise_value,
-        terminal_value_share=1.0,
-    )
-
-
-def _two_stage_value(
-    *,
-    fcff_anchor: float,
-    wacc: float,
-    high_growth_rate: float,
-    high_growth_years: int,
-    terminal_growth_rate: float,
-    net_debt: float,
-    shares_out: float | None,
-) -> ValuationSummary | None:
-    if terminal_growth_rate >= wacc:
-        return None
-
-    years = max(1, int(high_growth_years))
-    fcff_t = fcff_anchor
-    pv_stage1 = 0.0
-    for year in range(1, years + 1):
-        fcff_t = fcff_t * (1.0 + high_growth_rate)
-        pv_stage1 += fcff_t / ((1.0 + wacc) ** year)
-
-    fcff_terminal = fcff_t * (1.0 + terminal_growth_rate)
-    terminal_value = fcff_terminal / (wacc - terminal_growth_rate)
-    pv_terminal = terminal_value / ((1.0 + wacc) ** years)
-    enterprise_value = pv_stage1 + pv_terminal
-    equity_value = enterprise_value - net_debt
-    per_share = equity_value / shares_out if shares_out and shares_out > 0 else None
-    terminal_share = pv_terminal / enterprise_value if enterprise_value else None
-
-    return ValuationSummary(
-        enterprise_value=enterprise_value,
-        equity_value=equity_value,
-        per_share_value=per_share,
-        terminal_growth_rate=terminal_growth_rate,
-        terminal_growth_rate_effective=terminal_growth_rate,
-        present_value_stage1=pv_stage1,
-        present_value_terminal=pv_terminal,
-        terminal_value_share=terminal_share,
-    )
 
 
 def build_wacc_terminal_growth_sensitivity(
@@ -146,13 +102,11 @@ def build_wacc_terminal_growth_sensitivity(
         )
 
     base_wacc = _coerce_float(base_output.wacc_inputs.wacc)
-    base_growth = _coerce_float(base_output.valuation.terminal_growth_rate)
+    base_growth = _coerce_float(base_output.valuation.terminal_growth_rate_effective)
     if base_wacc is None or base_wacc <= 0:
         raise ValueError("Base valuation did not produce a positive WACC")
     if base_growth is None:
         raise ValueError("Base valuation did not produce a terminal growth rate")
-    base_wacc = round(base_wacc, 6)
-    base_growth = round(base_growth, 6)
 
     fundamentals = base_payload.get("fundamentals") or {}
     assumptions = base_payload.get("assumptions") or {}
@@ -163,30 +117,38 @@ def build_wacc_terminal_growth_sensitivity(
         raise ValueError("Base valuation did not produce an FCFF anchor")
 
     valuation_model = str(base_output.valuation_model or "steady_state_single_stage")
-    high_growth_rate = _clip_rate(
-        _coerce_float(assumptions.get("stage1_growth_rate") or assumptions.get("high_growth_rate")),
-        low=-0.5,
-        high=1.0,
-    )
-    if high_growth_rate is None:
-        high_growth_rate = 0.10
-    high_growth_years = int(
-        _coerce_float(assumptions.get("stage1_years") or assumptions.get("high_growth_years")) or 5
-    )
+    stage_inputs = {}
+    if valuation_model == "two_stage":
+        rate, years = _resolve_two_stage_inputs(assumptions, [])
+        stage_inputs = {"growth_rate_high": rate, "years_high": years}
+    elif valuation_model == "three_stage":
+        stage_inputs = {
+            name: _resolve_rate_input(
+                assumptions, name, low=0.0, high=1.0, warnings=[], required=True
+            )
+            for name in ("stage1_growth_rate", "stage2_end_growth_rate")
+        }
+        stage_inputs.update(
+            stage1_years=base_output.valuation.stage1_years,
+            stage2_years=base_output.valuation.stage2_years,
+            stage2_decay_mode=base_output.valuation.stage2_decay_mode,
+        )
 
     wacc_axis = (
-        sorted({round(float(value), 6) for value in wacc_values})
+        _explicit_axis(wacc_values, name="wacc_values", minimum=0.0)
         if wacc_values is not None
         else _grid_around(
             base_wacc,
             range_bps=wacc_range_bps,
             step_bps=wacc_step_bps,
-            floor=0.01,
+            floor=1e-12,
             ceiling=0.5,
         )
     )
     growth_axis = (
-        sorted({round(float(value), 6) for value in terminal_growth_values})
+        _explicit_axis(
+            terminal_growth_values, name="terminal_growth_values", minimum=-1.0
+        )
         if terminal_growth_values is not None
         else _grid_around(
             base_growth,
@@ -202,29 +164,31 @@ def build_wacc_terminal_growth_sensitivity(
     for wacc in wacc_axis:
         row: list[float | None] = []
         for growth in growth_axis:
-            if valuation_model == "two_stage":
-                summary = _two_stage_value(
-                    fcff_anchor=fcff_anchor,
-                    wacc=wacc,
-                    high_growth_rate=high_growth_rate,
-                    high_growth_years=high_growth_years,
-                    terminal_growth_rate=growth,
-                    net_debt=net_debt,
-                    shares_out=shares_out,
-                )
-            else:
-                summary = _steady_state_value(
-                    fcff_anchor=fcff_anchor,
-                    wacc=wacc,
-                    terminal_growth_rate=growth,
-                    net_debt=net_debt,
-                    shares_out=shares_out,
-                )
-            if summary is None:
+            if growth >= wacc:
                 invalid_cells += 1
                 row.append(None)
+                continue
+            common = {
+                "fcff_anchor": fcff_anchor,
+                "wacc": wacc,
+                "net_debt": net_debt,
+                "shares_out": shares_out,
+                "warnings": [],
+            }
+            if valuation_model == "two_stage":
+                summary = _two_stage_valuation(
+                    **common, **stage_inputs, growth_rate_stable=growth
+                )
+            elif valuation_model == "three_stage":
+                summary = _three_stage_valuation(
+                    **common, **stage_inputs, terminal_growth_rate=growth
+                )
             else:
-                row.append(_metric_value(summary, metric))
+                summary = _steady_state_valuation(**common, growth_rate=growth)
+            value = _metric_value(summary, metric)
+            if value is None and getattr(summary, metric) is not None:
+                raise ValueError("Sensitivity valuation produced a non-finite result")
+            row.append(value)
         matrix.append(row)
 
     diagnostics = list(base_output.diagnostics)

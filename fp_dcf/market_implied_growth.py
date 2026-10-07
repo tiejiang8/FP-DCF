@@ -3,6 +3,7 @@ from __future__ import annotations
 from math import isfinite
 
 from .schemas import MarketImpliedGrowthInput, MarketInputsSummary
+from .validation import finite_number, validate_payload
 
 
 def _coerce_float(value) -> float | None:
@@ -62,18 +63,26 @@ def resolve_market_implied_growth_input(payload: dict) -> MarketImpliedGrowthInp
     if solver not in {"auto", "closed_form", "bisection"}:
         raise ValueError("market_implied_growth.solver must be one of {auto, closed_form, bisection}")
 
-    lower_bound = _coerce_float(config.get("lower_bound"))
-    upper_bound = _coerce_float(config.get("upper_bound"))
-    tolerance = _coerce_float(config.get("tolerance"))
-    max_iterations_value = _coerce_float(config.get("max_iterations"))
+    def configured_number(name, default):
+        value = config.get(name)
+        return default if value is None else finite_number(value, name=f"market_implied_growth.{name}")
+
+    lower_bound = configured_number("lower_bound", -0.5)
+    upper_bound = configured_number("upper_bound", 0.5)
+    tolerance = configured_number("tolerance", 1e-6)
+    max_iterations_value = configured_number("max_iterations", 100)
+    if not float(max_iterations_value).is_integer() or max_iterations_value <= 0:
+        raise ValueError("market_implied_growth.max_iterations must be a positive integer")
+    if lower_bound <= -1:
+        raise ValueError("market_implied_growth.lower_bound must be greater than -1")
 
     resolved = MarketImpliedGrowthInput(
         enabled=True,
-        lower_bound=-0.5 if lower_bound is None else lower_bound,
-        upper_bound=0.5 if upper_bound is None else upper_bound,
+        lower_bound=lower_bound,
+        upper_bound=upper_bound,
         solver=solver,
-        tolerance=1e-6 if tolerance is None else tolerance,
-        max_iterations=100 if max_iterations_value is None else int(max_iterations_value),
+        tolerance=tolerance,
+        max_iterations=int(max_iterations_value),
     )
     if resolved.lower_bound >= resolved.upper_bound:
         raise ValueError("market_implied_growth bounds must satisfy lower_bound < upper_bound")
@@ -85,8 +94,7 @@ def resolve_market_implied_growth_input(payload: dict) -> MarketImpliedGrowthInp
 
 
 def resolve_market_inputs(payload: dict) -> MarketInputsSummary:
-    if not isinstance(payload, dict):
-        raise TypeError("payload must be a dict")
+    validate_payload(payload)
 
     market_inputs = payload.get("market_inputs") or {}
     fundamentals = payload.get("fundamentals") or {}

@@ -100,12 +100,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.output:
             render_wacc_terminal_growth_heatmap(heatmap, args.output, title=args.title)
 
-        text = json.dumps(heatmap.to_dict(), indent=2 if args.pretty else None, ensure_ascii=False)
+        text = json.dumps(heatmap.to_dict(), indent=2 if args.pretty else None, ensure_ascii=False, allow_nan=False)
         if args.json_output == "-":
             sys.stdout.write(text + ("\n" if not text.endswith("\n") else ""))
         else:
-            Path(args.json_output).write_text(text + "\n", encoding="utf-8")
-    except Exception as exc:  # pragma: no cover - exercised via CLI tests and runtime smoke paths
+            output_path = Path(args.json_output).expanduser()
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(text + "\n", encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001 -- CLI boundary reports provider/IO failures consistently.
         sys.stderr.write(f"fp-dcf sensitivity error: {exc}\n")
         return 2
 

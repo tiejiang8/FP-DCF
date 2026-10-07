@@ -1,11 +1,11 @@
 from fp_dcf import (
+    VALUATION_OUTPUT_CONTRACT_VERSION,
     DataFreshnessSummary,
     MarketImpliedGrowthInput,
     MarketImpliedGrowthOutput,
     SensitivityHeatmapOutput,
     ValuationOutput,
     ValuationSummary,
-    VALUATION_OUTPUT_CONTRACT_VERSION,
 )
 
 
